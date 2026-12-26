@@ -32,7 +32,10 @@ char macro_expansionbuffer[MACROLINEMAX + 1];
 
 // parses the given string to the operand, or throws errors along the way
 // will destruct parts of the original string during the process
-void parse_operand(char *string, uint8_t len, operand_t *operand) {
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static inline void parse_operand(char *string, uint8_t len, operand_t *operand) {
     char *ptr = string;
 
     operand->addressmode = NOREQ;
@@ -555,14 +558,11 @@ operands:
         // Only actually parse operands if we are in NORMAL/TRUE conditional state
         // We need this parser to parse up to the .else/.endif statement, or require partly duplicate parser code just for the conditional parsing
         if(inConditionalSection != CONDITIONSTATE_FALSE) {
-            if(argcount == 1) {
-                if(!(currentline.current_instruction->list == operands_call &&
-                     streamtoken.terminator != ',' &&
-                     parseSimpleCallTarget(streamtoken.start, oplength)))
-                    parse_operand(streamtoken.start, oplength, &operand1);
-            }
-            else {
-                parse_operand(streamtoken.start, oplength, &operand2);
+            // One call site keeps the inlined operand parser shared by both operands.
+            if(!(argcount == 1 && currentline.current_instruction->list == operands_call &&
+                 streamtoken.terminator != ',' &&
+                 parseSimpleCallTarget(streamtoken.start, oplength))) {
+                parse_operand(streamtoken.start, oplength, argcount == 1 ? &operand1 : &operand2);
             }
         }
         switch(streamtoken.terminator) {
@@ -1246,7 +1246,10 @@ void handle_assembler_command(void) {
 }
 
 // Process the instructions found at each line, after parsing them
-void processInstructions(void){
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static inline void processInstructions(void){
     operandlist_t *list;
     uint8_t listitem;
     bool match;

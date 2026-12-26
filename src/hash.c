@@ -1,5 +1,4 @@
 #include "hash.h"
-#include "ctype_tab.h"
 
 const uint8_t pearson[256] = {
       1,  87,  49,  12, 176, 178, 102, 166, 121, 193,   6,  84, 249, 230,  44, 163,
@@ -19,12 +18,3 @@ const uint8_t pearson[256] = {
     140,  36, 210, 172,  41,  54, 159,   8, 185, 232, 113, 196, 231,  47, 146, 120,
      51,  65,  28, 144, 254, 221,  93, 189, 194, 139, 112,  43,  71, 109, 184, 209
 };
-
-uint8_t lowercaseHash256(const char *key) {
-    uint8_t h = 0;
-    while(*key) {
-        h = pearson[h ^ TOLOWER(*key)];
-        key++;
-    }
-    return h;
-}

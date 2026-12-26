@@ -55,14 +55,20 @@ static const uint24_t ixregisters = R_IX|R_IXH|R_IXL;
 static const uint24_t iyregisters = R_IY|R_IYH|R_IYL;
 static const uint24_t lowindexregisters = R_IXL|R_IYL;
 
-uint8_t get_ddfd_prefix(const uint24_t *reg) {
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static inline uint8_t get_ddfd_prefix(const uint24_t *reg) {
     if(REGSETOVERLAP(reg, &ixregisters)) return 0xDD;
     if(REGSETOVERLAP(reg, &iyregisters)) return 0xFD;
     return 0;
 }
 
 // The caller has already checked F_DDFDOK.
-void prefix_ddfd_suffix(const operandlist_t *op) {
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static inline void prefix_ddfd_suffix(void) {
     uint8_t prefix1, prefix2;
 
     prefix1 = get_ddfd_prefix(&operand1.reg);
@@ -283,10 +289,8 @@ void emit_instruction(const operandlist_t *list) {
     if(list->transformA == TRANSFORM_REL) fixkindA = FIX_REL;
     if(list->transformB == TRANSFORM_REL) fixkindB = FIX_REL;
     // prepare extra DD/FD suffix if needed
-    // Both of these begin by deciding they have nothing to do for most
-    // encodings -- two thirds have no DD/FD form, three quarters of the
-    // transform slots are TRANSFORM_NONE -- so ask before calling.
-    if(list->flags & F_DDFDOK) prefix_ddfd_suffix(list);
+    // Skip index-prefix checks for encodings with no DD/FD form.
+    if(list->flags & F_DDFDOK) prefix_ddfd_suffix();
     // Transform the opcode and potential immediate values, according to the current ruleset
     if(list->transformA != TRANSFORM_NONE) transform_instruction(&operand1, (uint8_t)list->transformA);
     if(list->transformB != TRANSFORM_NONE) transform_instruction(&operand2, (uint8_t)list->transformB);
@@ -1137,10 +1141,21 @@ instruction_t instructions[] = {
 
 static instruction_t *common_ld, *common_call, *common_jp;
 
-#if defined(__GNUC__)
-__attribute__((noinline))
-#endif
-static instruction_t *instruction_lookup_slow(const char *name) {
+// These built-ins cannot be shadowed by macros. Keep their shared table
+// entries so matching, suffix handling and emission retain the ordinary path.
+instruction_t *instruction_lookup(const char *name) {
+    switch(TOLOWER(name[0])) {
+        case 'l':
+            if(TOLOWER(name[1]) == 'd' && name[2] == 0 && common_ld) return common_ld;
+            break;
+        case 'c':
+            if(TOLOWER(name[1]) == 'a' && TOLOWER(name[2]) == 'l' &&
+               TOLOWER(name[3]) == 'l' && name[4] == 0 && common_call) return common_call;
+            break;
+        case 'j':
+            if(TOLOWER(name[1]) == 'p' && name[2] == 0 && common_jp) return common_jp;
+            break;
+    }
     uint8_t index;
     instruction_t *try;
 
@@ -1153,24 +1168,6 @@ static instruction_t *instruction_lookup_slow(const char *name) {
         if(strcasecmp(try->name, name) == 0) return try;
         try = try->next;
     }
-}
-
-// These built-ins cannot be shadowed by macros. Keep their shared table
-// entries so matching, suffix handling and emission retain the ordinary path.
-instruction_t *instruction_lookup(const char *name) {
-    switch(TOLOWER(name[0])) {
-        case 'l':
-            if(TOLOWER(name[1]) == 'd' && name[2] == 0) return common_ld;
-            break;
-        case 'c':
-            if(TOLOWER(name[1]) == 'a' && TOLOWER(name[2]) == 'l' &&
-               TOLOWER(name[3]) == 'l' && name[4] == 0) return common_call;
-            break;
-        case 'j':
-            if(TOLOWER(name[1]) == 'p' && name[2] == 0) return common_jp;
-            break;
-    }
-    return instruction_lookup_slow(name);
 }
 
 void initInstructionTable(void) {
@@ -1200,7 +1197,8 @@ void initInstructionTable(void) {
          }
       }
    }
-    common_ld = instruction_lookup_slow("ld");
-    common_call = instruction_lookup_slow("call");
-    common_jp = instruction_lookup_slow("jp");
+    // The common entries are initially NULL, so these calls search the table.
+    common_ld = instruction_lookup("ld");
+    common_call = instruction_lookup("call");
+    common_jp = instruction_lookup("jp");
 }
