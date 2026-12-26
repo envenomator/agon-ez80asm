@@ -20,7 +20,20 @@ uint8_t  _listLineObjectCount;
 uint24_t  _listLineNumber;
 uint24_t _listSourceLineNumber;
 
-static const char digits[] = "0123456789ABCDEF";
+// Index by byte to avoid per-digit shifts and masks.
+#define HEX_ROW(h) h "0" h "1" h "2" h "3" h "4" h "5" h "6" h "7" \
+                   h "8" h "9" h "A" h "B" h "C" h "D" h "E" h "F"
+static const char hexPairs[] =
+    HEX_ROW("0") HEX_ROW("1") HEX_ROW("2") HEX_ROW("3")
+    HEX_ROW("4") HEX_ROW("5") HEX_ROW("6") HEX_ROW("7")
+    HEX_ROW("8") HEX_ROW("9") HEX_ROW("A") HEX_ROW("B")
+    HEX_ROW("C") HEX_ROW("D") HEX_ROW("E") HEX_ROW("F");
+#undef HEX_ROW
+
+static inline const char *hexPair(uint8_t value) {
+    return hexPairs + 2 * (unsigned int)value;
+}
+
 static char buffer[(LINEMAX * 2) + 1];
 static char *cursor = buffer;
 
@@ -52,8 +65,8 @@ void listStartLine(const char *line, unsigned int linenumber) {
 }
 
 static char *putHexByte(char *p, uint8_t value) {
-    *p++ = digits[value >> 4];
-    *p++ = digits[value & 15];
+    memcpy(p, hexPair(value), 2);
+    p += 2;
     *p++ = ' ';
     return p;
 }
@@ -88,6 +101,45 @@ static char *putLineNumber(char *p, unsigned int number) {
     return p + width;
 }
 
+static inline void putAddress(char *row) {
+    // A byte view avoids wide shifts on little-endian targets. The
+    // constant probe lets the compiler select the layout at build time.
+    static const uint24_t probe = 0x010203;
+    const unsigned char *order = (const unsigned char *)&probe;
+    if(order[0] == 3 && order[1] == 2 && order[2] == 1) {
+        const unsigned char *bytes = (const unsigned char *)&_listAddress;
+        memcpy(row, hexPair(bytes[2]), 2);
+        memcpy(row + 2, hexPair(bytes[1]), 2);
+        memcpy(row + 4, hexPair(bytes[0]), 2);
+    }
+    else {
+        memcpy(row, hexPair((uint8_t)(_listAddress >> 16)), 2);
+        memcpy(row + 2, hexPair((uint8_t)(_listAddress >> 8)), 2);
+        memcpy(row + 4, hexPair((uint8_t)_listAddress), 2);
+    }
+}
+
+// Use fixed column offsets for the standard four-byte layout. Avoid
+// multiplying by three for every row on the eZ80.
+static inline char *putObjects(char *p) {
+#if LISTING_OBJECTS_PER_LINE == 4
+    if(_listLineObjectCount < 4) memset(p, ' ', 12);
+    if(_listLineObjectCount >= 1) putHexByte(p, _listObjects[0]);
+    if(_listLineObjectCount >= 2) putHexByte(p + 3, _listObjects[1]);
+    if(_listLineObjectCount >= 3) putHexByte(p + 6, _listObjects[2]);
+    if(_listLineObjectCount >= 4) putHexByte(p + 9, _listObjects[3]);
+    p += 12;
+#else
+    char *end = p + 3 * LISTING_OBJECTS_PER_LINE;
+    const uint8_t *object = _listObjects;
+    const uint8_t *limit = object + _listLineObjectCount;
+    while(object < limit) p = putHexByte(p, *object++);
+    if(p < end) memset(p, ' ', end - p);
+    p = end;
+#endif
+    return p;
+}
+
 // Reserve the full row before appending, including address, object columns,
 // line number (up to 10 digits), nesting markers and LF.
 void listPrintLine(void) {
@@ -95,31 +147,29 @@ void listPrintLine(void) {
     char *row = reserveRow(_listLineNumber ? columns :
                            columns + sizeof(unsigned int) * 3 + MAXPROCESSDEPTH + 3 + sourceLength);
     if(_listLineNumber == 0) {
-        row[0] = digits[(_listAddress >> 20) & 15];
-        row[1] = digits[(_listAddress >> 16) & 15];
-        row[2] = digits[(_listAddress >> 12) & 15];
-        row[3] = digits[(_listAddress >> 8) & 15];
-        row[4] = digits[(_listAddress >> 4) & 15];
-        row[5] = digits[_listAddress & 15];
+        putAddress(row);
         row[6] = ' ';
     }
     else memset(row, ' ', 7);
-    char *p = row + 7;
-    for(unsigned int i = 0; i < _listLineObjectCount; i++)
-        p = putHexByte(p, _listObjects[i]);
-    size_t padding = 3 * (LISTING_OBJECTS_PER_LINE - _listLineObjectCount);
-    memset(p, ' ', padding);
-    p += padding;
+    char *p = putObjects(row + 7);
     if(_listLineNumber == 0) {
         p = putLineNumber(p, currentExpandedMacro ? macrolinenumber : _listSourceLineNumber);
-        unsigned int i = 1;
-        for(; i < contentlevel; i++) *p++ = '*';
-        if(currentExpandedMacro) p += sprintf(p, "M%d ", macrolevel);
-        else {
-            memset(p, ' ', 3);
-            p += 3;
+        if(!currentExpandedMacro) {
+            memset(p, ' ', MAXPROCESSDEPTH + 2);
+            if(contentlevel > 1) memset(p, '*', contentlevel - 1);
+            p += MAXPROCESSDEPTH + 2;
         }
-        for(; i < MAXPROCESSDEPTH; i++) *p++ = ' ';
+        else {
+            unsigned int i = 1;
+            for(; i < contentlevel; i++) *p++ = '*';
+            if(macrolevel < 10) {
+                *p++ = 'M';
+                *p++ = '0' + macrolevel;
+                *p++ = ' ';
+            }
+            else p += sprintf(p, "M%d ", macrolevel);
+            for(; i < MAXPROCESSDEPTH; i++) *p++ = ' ';
+        }
         memcpy(p, _listLine, sourceLength);
         p += sourceLength;
     }
@@ -177,9 +227,9 @@ static bool patchLine(char *p, char *end, uint24_t *offset) {
         if(pos >= patchStart) {
             unsigned char byte = ioReadOutputByte(pos);
             if(errorcount) break;
-            if(p[0] != digits[byte >> 4] || p[1] != digits[byte & 15]) {
-                p[0] = digits[byte >> 4];
-                p[1] = digits[byte & 15];
+            const char *pair = hexPair(byte);
+            if(p[0] != pair[0] || p[1] != pair[1]) {
+                memcpy(p, pair, 2);
                 changed = true;
             }
             if(pos + 1 == patchEnd && !nextListingRange(&patchStart, &patchEnd)) {

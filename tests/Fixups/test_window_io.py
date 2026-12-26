@@ -38,6 +38,22 @@ with tempfile.TemporaryDirectory(prefix='ez80-window-') as directory:
     assert (root / 'test.bin').read_bytes() == bytes.fromhex('dd 7e 05') * 1100
     print('Multi-block forward listing passed with ftell fixed at zero')
 
+    # Exercise every hex pair, including leading zeroes, and a carry
+    # across both low address bytes. Verify all object column widths.
+    origin = 0xABFF80
+    source = f'org {origin}\n' + ''.join(f'db {v}\n' for v in range(256))
+    source += 'db 1,2\ndb 3,4,5\ndb 6,7,8,9,10\n'
+    (root / 'test.s').write_text(source)
+    subprocess.run([str(root / 'probe'), 'test.s', '-c', '-l'], cwd=root,
+                   env=environment, capture_output=True, check=True, timeout=30)
+    rows = (root / 'test.lst').read_text().splitlines()[-260:]
+    for v in range(256):
+        assert rows[v][:19] == f'{origin + v:06X} {v:02X}          ', rows[v]
+    assert [r[7:19] for r in rows[-4:]] == [
+        '01 02       ', '03 04 05    ', '06 07 08 09 ', '0A          ']
+    assert rows[-1][:7] == '       '
+    print('Hexadecimal addresses, bytes and column padding passed')
+
     # Consecutive decimal line numbers grow past four digits. An include
     # restarts numbering, then returns to the parent's five-digit sequence.
     (root / 'child.s').write_text('db 2\n')
