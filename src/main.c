@@ -26,7 +26,7 @@ char outputfilename[FILENAMEMAXLENGTH + 1];
 bool noaction;
 
 void printVersion(void) {
-    printText("ez80asm version %d.%d, (C)2025 - Jeroen Venema\n",VERSION,REVISION);
+    printText("ez80asm version %d.%d, (C)2026 - Jeroen Venema\n",VERSION,REVISION);
 }
 
 void printHelp(void) {
