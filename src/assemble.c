@@ -12,87 +12,22 @@
 #include "listing.h"
 #include "macro.h"
 #include "io.h"
-#include "moscalls.h"
-#include "hash.h"
 #include "str2num.h"
 #include "assemble.h"
 #include "console.h"
 #include "fixup.h"
+
+// Allocate only for the lifetime of this inclusion, without fragmenting
+// the heap used by labels, macros and fixups.
+#ifdef _MSC_VER
+#include <malloc.h>
+#define INPUT_BUFFER(n) ((char *)_alloca(n))
+#else
+#define INPUT_BUFFER(n) ((char *)__builtin_alloca(n))
+#endif
+
 // linebuffer for replacement arguments during macro expansion
 char macro_expansionbuffer[MACROLINEMAX + 1];
-
-contentitem_t *findContent(const char *filename) {
-    uint8_t index;
-    contentitem_t *try;
-
-    index = hash256(filename);
-    try = filecontent[index];
-
-    while(true)
-    {
-        if(try == NULL) return NULL;
-        if(strcmp(try->name, filename) == 0) return try;
-        try = try->next;
-    }
-}
-
-contentitem_t *insertContent(const char *filename) {
-    contentitem_t *ci, *try;
-    uint8_t index;
-    uint24_t previoussize = filecontentsize;
-
-    // Allocate memory and fill out ci content
-    ci = allocateMemory(sizeof(contentitem_t), &filecontentsize);
-    if(ci == NULL) return NULL;
-    memset(ci, 0, sizeof(*ci));
-    ci->name = allocateString(filename, &filecontentsize);
-    if(ci->name == NULL) goto fail;
-
-    if(completefilebuffering) {
-        ci->fh = ioOpenfile(filename, "rb");
-        if(ci->fh == 0) goto fail;
-        ci->size = ioGetfilesize(ci->fh);
-        ci->buffer = allocateMemory(ci->size+1, &filecontentsize);
-        if(ci->buffer == NULL) goto fail;
-        if(fread(ci->buffer, 1, ci->size, ci->fh) != ci->size) {
-            error(message[ERROR_READINGINPUT],0);
-            goto fail;
-        }
-        ci->buffer[ci->size] = 0; // terminate stringbuffer
-        fclose(ci->fh);
-        ci->fh = NULL;
-    }
-    strcpy(ci->labelscope, ""); // empty scope
-    ci->next = NULL;
-
-    // Placement
-    index = hash256(filename);
-    try = filecontent[index];
-    // First item on index
-    if(try == NULL) {
-        filecontent[index] = ci;
-        return ci;
-    }
-
-    // Collision on index, place at end of linked list. Items are always unique
-    while(true) {
-        if(try->next) {
-            try = try->next;
-        }
-        else {
-            try->next = ci;
-            return ci;
-        }
-    }
-
-fail:
-    if(ci->fh) fclose(ci->fh);
-    free(ci->buffer);
-    free(ci->name);
-    free(ci);
-    filecontentsize = previoussize;
-    return NULL;
-}
 
 // Parse a command-token string to currentline.mnemonic & currentline.suffix
 void parse_command(char *src) {
@@ -869,8 +804,9 @@ void handle_asm_include(void) {
 
 void handle_asm_incbin(void) {
     streamtoken_t token;
-    contentitem_t *ci;
-    uint24_t n;
+    inputhandle_t input;
+    char *buffer;
+    size_t count, n, capacity;
 
     if(inConditionalSection == CONDITIONSTATE_FALSE) return;
 
@@ -896,50 +832,23 @@ void handle_asm_incbin(void) {
 
     DEFINELABEL(address);
 
-    // Prepare content
-    if((ci = findContent(token.start+1)) == NULL) {
-        ci = insertContent(token.start+1);
-        if(ci == NULL) return;
-    }
-
-    if(!completefilebuffering) {
-        ci->fh = ioOpenfile(ci->name, "rb");
-        if(ci->fh == 0) return;
-        ci->size = ioGetfilesize(ci->fh);
-        fclose(ci->fh);
-    }
-    // .ds and .align defer their fill bytes until the next output byte.
-    // Flush them before incbin's direct-write paths bypass emit_8bit().
-    if(ci->size) ioFlushDSSpaces();
-
-    if(completefilebuffering) {
-        if(listing) { // Output needs to pass to the listing through emit_8bit, performance-hit
-            for(n = 0; n < ci->size; n++) emit_8bit(ci->buffer[n]);
+    input = ioOpenInput(token.start+1);
+    if(!input) return;
+    capacity = ioInputCapacity(input);
+    buffer = INPUT_BUFFER(capacity);
+    while((count = ioReadInput(input, buffer, capacity)) != 0) {
+        if(listing) {
+            for(n = 0; n < count; n++) emit_8bit(buffer[n]);
         }
         else {
-            ioWrite(FILE_OUTPUT, ci->buffer, ci->size);
-            address += ci->size;
+            // Empty binaries must leave deferred DS/ALIGN padding pending.
+            if(remaining_dsspaces) ioFlushDSSpaces();
+            ioWrite(FILE_OUTPUT, buffer, count);
+            address += count;
         }
+        if(errorcount || count < capacity) break;
     }
-    else {
-        char buffer[INPUT_BUFFERSIZE];
-
-        ci->fh = ioOpenfile(ci->name, "rb");
-        if(ci->fh == 0) return;
-        while(true) {
-            ci->bytesinbuffer = fread(buffer, 1, INPUT_BUFFERSIZE, ci->fh);
-            if(ci->bytesinbuffer == 0) break;
-            if(listing) { // Output needs to pass to the listing through emit_8bit, performance-hit
-                for(n = 0; n < ci->bytesinbuffer; n++) emit_8bit(buffer[n]);
-            }
-            else {
-                ioWrite(FILE_OUTPUT, buffer, ci->bytesinbuffer);
-                address += ci->bytesinbuffer;
-            }
-        }
-        fclose(ci->fh);
-        ci->fh = NULL;
-    }
+    ioCloseInput(input);
     binfilecount++;
     if((token.terminator != 0) && (token.terminator != ';')) error(message[ERROR_TOOMANYARGUMENTS],0);
 }
@@ -1394,10 +1303,11 @@ void processMacro(void) {
 }
 
 bool increasecontentlevel(void) {
-    if(++contentlevel == MAXPROCESSDEPTH) {
+    if(contentlevel + 1 == MAXPROCESSDEPTH) {
         error(message[ERROR_MAXINCLUDEFILES], "%d", MAXPROCESSDEPTH);
         return false;
     }
+    contentlevel++;
     if(contentlevel > maxstackdepth) maxstackdepth = contentlevel;
     return true;
 }
@@ -1408,21 +1318,31 @@ void decreasecontentlevel(void) {
 
 void processContent(const char *filename) {
     char line[LINEBUFFERSIZE];      // Temp line buffer, will be deconstructed during streamtoken_t parsing
-    char iobuffer[INPUT_BUFFERSIZE];
-    contentitem_t *ci;
+    contentitem_t input;
+    contentitem_t *ci = &input;
     bool processedmacro = false;
     contentitem_t *callerci = currentcontentitem;
+    uint8_t condition = inConditionalSection;
 
     if(!increasecontentlevel()) return;
-    
-    if((ci = findContent(filename)) == NULL) {
-        ci = insertContent(filename);
-        if(ci == NULL) {
-            decreasecontentlevel();
-            return;
-        }
+    ci->fh = ioOpenInput(filename);
+    if(!ci->fh) {
+        decreasecontentlevel();
+        return;
     }
-    openContentInput(ci, iobuffer);
+    ci->name = filename;
+    ci->resumeOffset = 0;
+    ci->savedname = NULL;
+    ci->currentlinenumber = 0;
+    ci->labelscope[0] = 0;
+    ci->parent = callerci;
+    ci->capacity = ioInputCapacity(ci->fh);
+    ci->buffer = INPUT_BUFFER(ci->capacity);
+    ci->readptr = ci->end = ci->lastline = ci->buffer;
+    ci->eof = false;
+    currentcontentitem = ci;
+    inConditionalSection = CONDITIONSTATE_NORMAL;
+
     // Process
     while(getnextContentLine(line, ci)) {
         ci->currentlinenumber++;
@@ -1443,21 +1363,16 @@ void processContent(const char *filename) {
             }
             if(issue_warning || (contentlevel == errorreportlevel)) colorPrintf(YELLOW, "%s", line);            
             issue_warning = false;
-            if(errorcount) {
-                closeContentInput(ci, callerci);
-                decreasecontentlevel();
-                return;
-            }
+            if(errorcount) break;
         }
         if(listing) listEndLine();
     }
-    if(inConditionalSection != CONDITIONSTATE_NORMAL) {
+    if(!errorcount && inConditionalSection != CONDITIONSTATE_NORMAL)
         error(message[ERROR_MISSINGENDIF],0);
-        return;
-    }
-    closeContentInput(ci, callerci);
+    if(ci->fh) ioCloseInput(ci->fh);
+    currentcontentitem = callerci;
+    inConditionalSection = condition;
     decreasecontentlevel();
-    strcpy(ci->labelscope, ""); // reset scope for a subsequent inclusion
 }
 
 // Initialize the single source traversal

@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='ez80-window-') as directory:
     environment.pop('EZ80_IO_FAIL', None)
     for size in (65535, 65536, 65537, 131075):
         (root / 'test.s').write_text(f'blkb {size}, value\nvalue: equ 42\n')
-        result = subprocess.run([str(root / 'probe'), 'test.s', '-c', '-m'],
+        result = subprocess.run([str(root / 'probe'), 'test.s', '-c'],
                                 cwd=root, env=environment, text=True, capture_output=True)
         assert result.returncode == 0, result.stdout + result.stderr
         assert (root / 'test.bin').read_bytes() == b'*' * size
@@ -34,9 +34,25 @@ with tempfile.TemporaryDirectory(prefix='ez80-window-') as directory:
             assert int(counts[1]) > 0, ('read hook was bypassed', result.stdout)
         if size <= 65536:
             assert 'PROBE reads=0 writes=1' in result.stdout, result.stdout
+    # A full parent block must survive two child opens without a seek.
+    # A spare byte lets short inputs reach EOF in a single read.
+    (root / 'test.s').write_text('include "tiny.inc"\nincbin "blob"\n' +
+                                 ';\n' * 9000 + 'db 2\n')
+    (root / 'tiny.inc').write_text('db 1\n')
+    (root / 'blob').write_bytes(b'x' * 512)
+    result = subprocess.run([str(root / 'probe'), 'test.s', '-c'], cwd=root,
+                            env=environment, text=True, capture_output=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (root / 'test.bin').read_bytes() == b'\x01' + b'x' * 512 + b'\x02'
+    reads = [int(n) for n in re.findall(r'INPUT read (\d+)', result.stdout)]
+    assert reads[:3] == [16384, 257, 513] and len(reads) == 4, reads
+    assert 'INPUT seek' not in result.stdout, result.stdout
+    print('Adaptive input buffers and uninterrupted parent stream passed')
+
+    (root / 'test.s').write_text('blkb 131075, value\nvalue: equ 42\n')
     for failure in ('read', 'write', 'seek', 'close'):
         environment = dict(os.environ, EZ80_IO_FAIL=failure)
-        result = subprocess.run([str(root / 'probe'), 'test.s', '-c', '-m'],
+        result = subprocess.run([str(root / 'probe'), 'test.s', '-c'],
                                 cwd=root, env=environment, text=True, capture_output=True)
         assert 'failed=1' in result.stdout, (failure, 'failure hook was not reached', result.stdout, result.stderr)
         assert result.returncode == 1, (failure, result.returncode, result.stdout, result.stderr)

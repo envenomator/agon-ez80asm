@@ -1,7 +1,7 @@
 #!/bin/bash
 # Integration regressions use the selected assembler and command-line options.
 set -e
-for test in regression common-mnemonics suffixes simple-call symbols opcode-shifts numeric-filter line-boundary; do
+for test in regression common-mnemonics suffixes simple-call symbols opcode-shifts numeric-filter line-boundary input-handles; do
     echo "Running $test"
     python3 "$test.py" "$ASMBIN" "$@"
 done

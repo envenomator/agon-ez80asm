@@ -715,171 +715,69 @@ uint24_t getnextMacroLine(char **ptr, char *dst) {
     return len;
 }
 
-// How many characters of a line may still be copied in one block.
-//
-// A line is at most LINEMAX characters, and the character at LINEMAX is only
-// allowed when it is the newline that ends the line -- so a run that ends on a
-// newline may be one longer than one that does not. Anything longer has to be
-// copied a character at a time, because that is the path that reports where it
-// stopped, and this is the rare case anyway.
-#define LINERUNFITS(len, run, endsonnewline) \
-    (((len) + (run)) <= (uint24_t)LINEMAX + ((endsonnewline) ? 1 : 0))
-
-uint24_t _readFullBufferedLine(char *dst1, contentitem_t *ci) {
-    uint24_t len = 0;
-    char *ptr = ci->readptr;
-    uint24_t remaining = ci->size - ci->filepos;
-    char *end;
-    uint24_t run;
-
-    // The line runs to the next newline, or to the end of the file. An
-    // embedded zero ends it early, the way reading character by character did,
-    // but only the characters up to the newline need looking at for one.
-    end = memchr(ptr, '\n', remaining);
-    run = end ? (uint24_t)(end - ptr) + 1 : remaining;
-    end = memchr(ptr, 0, run);
-    if(end) run = (uint24_t)(end - ptr);
-
-    if(LINERUNFITS(len, run, run && (ptr[run-1] == '\n'))) {
-        memcpy(dst1, ptr, run);
-        dst1 += run;
-        ptr += run;
-        len = run;
-    }
-    else {
-        while(*ptr) {
-            if((len++ == LINEMAX) && (*ptr != '\n')) {
-                error(message[ERROR_LINETOOLONG],0);
-                return 0;
-            }
-            *dst1++ = *ptr;
-            if(*ptr++ == '\n') {
-                break;
-            }
-        }
-    }
-    ci->readptr = ptr;
-    ci->filepos += len;
-    ci->lastreadlength = len;
-    *dst1 = 0;
-    return len;
+// Only sources referenced after parsing need a persistent filename.
+char *saveSourceName(void) {
+    contentitem_t *ci = currentcontentitem;
+    if(!ci->savedname) ci->savedname = allocateString(ci->name, &sourcenamememsize);
+    return ci->savedname;
 }
 
-// Used with '-m' minimum buffered configuration
-//
-// Refills the buffer so that it ends on a line boundary: whatever the last
-// read left after its final newline is carried to the front, the file is read
-// into the rest, and the usable end is pulled back to the last newline in what
-// is now there. Every line in the buffer is then whole, which is what lets the
-// reader below take one with a single memchr() and a single memcpy() and no
-// loop -- a line cannot span a refill, so there is no partial line to carry
-// around in the reader itself.
-//
-// Returns false at end of file, when nothing is left to read.
-bool _fillLineBuffer(contentitem_t *ci) {
-    unsigned int carry = ci->rawinbuffer - (unsigned int)(ci->readptr - ci->buffer);
-    unsigned int got;
-    unsigned int n;
+// Carry only an incomplete line across reads. A full buffer without a
+// newline necessarily exceeds LINEMAX and is rejected by the caller.
+static bool refill(contentitem_t *ci) {
+    size_t carry = ci->end - ci->readptr;
+    size_t available = ci->capacity - carry;
+    size_t got;
+    char *zero;
 
+    if(ci->eof) return false;
+    if(!ci->fh && !ioResumeInput(ci)) return false;
     if(carry) memmove(ci->buffer, ci->readptr, carry);
-    got = fread(ci->buffer + carry, 1, INPUT_BUFFERSIZE - carry, ci->fh);
-    ci->readptr = ci->buffer;
-    ci->rawinbuffer = carry + got;
-
-    if(ci->rawinbuffer == 0) {
-        ci->bytesinbuffer = 0;
-        return false;
+    ci->lastline = ci->readptr = ci->buffer;
+    got = ioReadInput(ci->fh, ci->buffer + carry, available);
+    if(errorcount) return false;
+    // Count physical bytes, excluding the carried prefix. MOS ftell can
+    // disagree with the block read position on emulated filesystems.
+    ci->resumeOffset += got;
+    if(got < available) ci->eof = true;
+    ci->end = ci->buffer + carry + got;
+    // Preserve the original source terminator, checking once per block.
+    zero = memchr(ci->buffer + carry, 0, got);
+    if(zero) {
+        ci->end = zero;
+        ci->eof = true;
     }
-
-    // A read shorter than asked for is the end of the file. What is left is
-    // the last line, which needs no newline to be a line, so there is nothing
-    // to pull back to.
-    if(got < INPUT_BUFFERSIZE - carry) {
-        ci->bytesinbuffer = ci->rawinbuffer;
-        return true;
-    }
-
-    for(n = ci->rawinbuffer; n > 0; n--) {
-        if(ci->buffer[n - 1] == '\n') {
-            ci->bytesinbuffer = n;
-            return true;
-        }
-    }
-
-    // A full buffer with no newline in it: one line is longer than the buffer,
-    // which is longer than LINEMAX, so the reader is about to complain about
-    // it. Hand the whole thing over and let it.
-    ci->bytesinbuffer = ci->rawinbuffer;
-    return true;
+    return ci->readptr != ci->end;
 }
 
-// Reads a LINE from the buffer and returns its length
-uint24_t _readMinimumBufferedLine(char *dst, contentitem_t *ci) {
-    uint24_t len = 0;
-    char *ptr;
-    char *end;
-    uint24_t run;
-
-    if((ci->bytesinbuffer == 0) && !_fillLineBuffer(ci)) {
-        *dst = 0;
-        ci->lastreadlength = 0;
-        return 0;
-    }
-
-    ptr = ci->readptr;
-    end = memchr(ptr, '\n', ci->bytesinbuffer);
-    run = end ? (uint24_t)(end - ptr) + 1 : ci->bytesinbuffer;
-
-    if(LINERUNFITS(0, run, end != NULL)) {
-        memcpy(dst, ptr, run);
-        dst += run;
-        ptr += run;
-        len = run;
-        ci->readptr = ptr;
-        ci->bytesinbuffer -= run;
-    }
-    else {
-        // Too long. This is the path that has to report where it stopped, so
-        // it still goes a character at a time and leaves the buffer where it
-        // left off.
-        unsigned int left = ci->bytesinbuffer;
-
-        while(left) {
-            char c;
-            if((len++ == LINEMAX) && (*ptr != '\n')) {
-                ci->bytesinbuffer = left;
-                error(message[ERROR_LINETOOLONG],0);
-                return 0;
-            }
-            left--;
-            c = *ptr++;
-            *dst++ = c;
-            if(c == '\n') break;
+uint24_t getnextContentLine(char *dst, contentitem_t *ci) {
+    char *newline;
+    size_t len;
+    for(;;) {
+        if(ci->readptr == ci->end && !refill(ci)) return 0;
+        newline = memchr(ci->readptr, '\n', ci->end - ci->readptr);
+        len = (newline ? newline : ci->end) - ci->readptr;
+        if(len > LINEMAX) {
+            error(message[ERROR_LINETOOLONG],0);
+            return 0;
         }
-        ci->readptr = ptr;
-        ci->bytesinbuffer = left;
+        if(newline || ci->eof) break;
+        if(!refill(ci)) return 0;
     }
-
-    *dst = 0;
-    ci->filepos += len;
-    ci->lastreadlength = len;
+    if(newline) len++;
+    ci->lastline = ci->readptr;
+    memcpy(dst, ci->readptr, len);
+    ci->readptr += len;
+    dst[len] = 0;
     return len;
 }
 
-// Get line from contentitem, copy it to dst
-uint24_t getnextContentLine(char *dst, contentitem_t *ci) {
-
-    if(completefilebuffering) {
-        return _readFullBufferedLine(dst, ci);
-    }
-    else {
-        return _readMinimumBufferedLine(dst, ci);
-    }
-}
-
+// Parsing modifies the copy. Diagnostics can reuse the original bytes.
 uint24_t getlastContentLine(char *dst, contentitem_t *ci) {
-    seekContentInput(ci, ci->filepos - ci->lastreadlength); // rewind
-    return getnextContentLine(dst, ci);
+    size_t len = ci->readptr - ci->lastline;
+    memcpy(dst, ci->lastline, len);
+    dst[len] = 0;
+    return len;
 }
 
 uint8_t indexFromCPUtype(void) {

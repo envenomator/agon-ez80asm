@@ -39,7 +39,6 @@ void printHelp(void) {
     printf("  -d\tDirect listing to console\n");
     printf("  -c\tNo color codes in output\n");
     printf("  -x\tDisplay assembly statistics\n");
-    printf("  -m\tMinimum memory configuration\n");
     printf("\n");
 }
 
@@ -59,14 +58,14 @@ void displayStatistics(void) {
     uint24_t outputsize = getOutputSize();
 
     printf("Output window        : %6lu\nFixup memory (peak)  : %6d\n", (unsigned long)OUTPUT_BUFFERSIZE, fixupmempeak);
-    printf("\nAssembly statistics\n=============================\nLabel memory         : %6d\nLabels               : %6d\n\nMacro memory         : %6d\nMacros               : %6d\n\nInput buffers        : %6d\n-----------------------------\nTotal dynamic memory : %6d\n\nSources parsed       : %6d\nBinfiles read        : %6d\n\nOutput size          : %6d\n\n", labelmemsize, getGlobalLabelCount(), macromemsize, macroCounter, filecontentsize, labelmemsize+macromemsize+filecontentsize, sourcefilecount, binfilecount, outputsize);
+    printf("\nAssembly statistics\n=============================\nLabel memory         : %6d\nLabels               : %6d\n\nMacro memory         : %6d\nMacros               : %6d\n\nSource names         : %6d\n-----------------------------\nTotal dynamic memory : %6d\n\nSources parsed       : %6d\nBinfiles read        : %6d\n\nOutput size          : %6d\n\n", labelmemsize, getGlobalLabelCount(), macromemsize, macroCounter, sourcenamememsize, labelmemsize+macromemsize+sourcenamememsize, sourcefilecount, binfilecount, outputsize);
 }
 
 void parseOptions(int argc, char *argv[]) {
     int opt;
     int filenamecount = 0;
 
-    while ((opt = getopt(argc, argv, "-:lidvhsxcmb:a:o:")) != -1) {
+    while ((opt = getopt(argc, argv, "-:lidvhsxcb:a:o:")) != -1) {
         switch(opt) {
             case 'a':
                 if((strlen(optarg) != 1) || 
@@ -89,10 +88,6 @@ void parseOptions(int argc, char *argv[]) {
                 break;
             case 'd':
                 consolelist_enabled = true;
-                break;
-            case 'm':
-                printf("Setting minimum memory configuration\n");
-                completefilebuffering = false;
                 break;
             case 'l':
                 list_enabled = true;
@@ -190,7 +185,6 @@ int main(int argc, char *argv[]) {
     exportsymbols = false;
     displaystatistics = false;
     coloroutput = true;
-    completefilebuffering = true;
     ignore_truncation_warnings = false;
 
     parseOptions(argc, argv);
@@ -207,7 +201,6 @@ int main(int argc, char *argv[]) {
     initInstructionTable();
     initGlobalLabelTable();
     initMacros();
-    initFileContentTable();
     sourcefilecount = 0;
     binfilecount = 0;
     errorcount = 0;

@@ -10,7 +10,12 @@ extern bool list_enabled;
 extern bool consolelist_enabled;
 extern char filename[OUTPUTFILES][FILENAMEMAXLENGTH + 1];    // binary output and optional listing
 extern FILE* filehandle[OUTPUTFILES];
-extern contentitem_t *filecontent[256]; // hash table with all file content items
+
+inputhandle_t ioOpenInput(const char *name);
+void ioCloseInput(inputhandle_t fh);
+size_t ioInputCapacity(inputhandle_t fh);
+size_t ioReadInput(inputhandle_t fh, char *buffer, size_t count);
+bool ioResumeInput(contentitem_t *ci);
 
 FILE *ioOpenfile(const char *name, const char *mode);
 uint24_t ioGetfilesize(FILE *fh);
@@ -34,10 +39,4 @@ void emit_32bit(uint32_t value);
 void emit_quotedstring(const char *str);
 void emit_adlsuffix_code(uint8_t suffix);
 void emit_immediate(const operand_t *op, uint8_t suffix);
-void initFileContentTable(void);
-
-void openContentInput(contentitem_t *ci, char *buffer);
-void closeContentInput(contentitem_t *ci, contentitem_t *callerci);
-void seekContentInput(contentitem_t *ci, uint24_t position); // position relative to start of input
-
 #endif // IO_H

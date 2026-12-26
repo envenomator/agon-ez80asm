@@ -16,8 +16,7 @@ uint8_t maxstackdepth;
 contentitem_t *currentcontentitem;
 uint24_t sourcefilecount;
 uint24_t binfilecount;
-uint24_t filecontentsize;
-bool completefilebuffering;
+uint24_t sourcenamememsize;
 unsigned int macrolinenumber;
 
 conditionalstate_t inConditionalSection;
@@ -109,7 +108,7 @@ char *message[] = {
     "Macro argument substitution length too long",
     "No global labels allowed in macro definition",
     "No anonymous labels allowed in macro definition",
-    "Error allocating memory for macro; try the -m option",
+    "Error allocating memory for macro",
     "No macro definitions allowed inside a macro",
     "Calling macro from a macro",
     "Macro body larger than 2KB",
@@ -127,7 +126,7 @@ char *message[] = {
     "Error resetting input file(s)\n",
     "Error reading incbin file",
     "Error reading input file",
-    "Error allocating memory; try the -m option",
+    "Error allocating memory",
     "Ignoring unsupported initializer value",
     "Bracket format error",
     "File I/O error",

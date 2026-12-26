@@ -33,7 +33,7 @@ z80_undoc|$ZAP/test/corpus/Opcodes/tests|z80_undocumented.s||0
 binarytest|$ZAP/test/corpus/Numbers/tests|compound_binarytest.s||0
 adl0label|$ZAP/test/corpus/Defines/tests|allowed16bitlabel_adl0.s||2
 rokky|$ZAP/test/corpus/Z_PRG_Agon-Rokky/tests|rokky.s||2
-bbcbasic|$ZAP/test/corpus/Z_PRG_Agon-bbc-basic-v/tests|bbcbasicvez.s| -m|1
+bbcbasic|$ZAP/test/corpus/Z_PRG_Agon-bbc-basic-v/tests|bbcbasicvez.s||1
 SETEOF
 )
 [ "$MODE" = fast ] && SET=$(printf '%s\n' "$SET" | head -3)

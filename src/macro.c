@@ -86,7 +86,8 @@ macro_t *storeMacro(const char *name, char *buffer, uint8_t argcount, const char
             tmp->substitutions[i] = NULL;
         }
     }
-    tmp->originfilename = currentcontentitem->name;
+    tmp->originfilename = saveSourceName();
+    if(!tmp->originfilename) return NULL;
     tmp->originlinenumber = startlinenumber;
 
     index = lowercaseHash256(name);

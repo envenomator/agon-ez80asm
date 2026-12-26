@@ -17,6 +17,7 @@ static int fail(const char *operation, FILE *file) {
 }
 size_t probeRead(void *data, size_t size, size_t count, FILE *file) {
     if(file == filehandle[FILE_OUTPUT]) reads++;
+    else printf("INPUT read %zu\n", size * count);
     if(fail("read", file)) return 0;
     return fread(data, size, count, file);
 }
@@ -26,6 +27,7 @@ size_t probeWrite(const void *data, size_t size, size_t count, FILE *file) {
     return fwrite(data, size, count, file);
 }
 int probeSeek(FILE *file, long offset, int origin) {
+    if(file != filehandle[FILE_OUTPUT]) printf("INPUT seek %ld\n", offset);
     if(fail("seek", file)) return -1;
     return fseek(file, offset, origin);
 }

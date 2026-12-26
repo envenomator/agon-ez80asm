@@ -112,7 +112,7 @@ void initAnonymousLabelTable(void) {
 
 label_t * findLocalLabel(const char *key) {
     char compoundname[(MAXNAMELENGTH * 2)+1];
-    char *scopename;
+    const char *scopename;
     contentitem_t *ci = currentcontentitem;
 
     if(currentcontentitem->labelscope[0] == 0) {
@@ -206,7 +206,7 @@ bool insertLabel(const char *labelname, uint8_t len, uint24_t labelAddress, bool
 
 bool insertLocalLabel(const char *labelname, uint24_t labelAddress) {
     char compoundname[(MAXNAMELENGTH * 2)+1];
-    char *scopename;
+    const char *scopename;
     uint8_t len;
     contentitem_t *ci = currentcontentitem;
 

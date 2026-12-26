@@ -13,6 +13,13 @@
 #include "io.h"
 #include "instruction.h"
 #include "fixup.h"
+#ifdef AGONDEV
+#include <agon/mos.h>
+#else
+#include <errno.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#endif
 
 // File basename variable
 char filebasename[FILENAMEMAXLENGTH + 1];
@@ -20,7 +27,6 @@ char filebasename[FILENAMEMAXLENGTH + 1];
 // Global variables
 char     filename[OUTPUTFILES][FILENAMEMAXLENGTH + 1];
 FILE*    filehandle[OUTPUTFILES];
-contentitem_t *filecontent[256]; // hash table with all file content items
 
 // One fixed window is shared by sequential emission and random-access fixups.
 static unsigned char outputBuffer[OUTPUT_BUFFERSIZE];
@@ -133,6 +139,99 @@ void ioCommitInstruction(uint8_t length) {
         return removefile(filename);
     }
 #endif // else use standard remove()
+
+// Agondev stdio indexes a fixed array by MOS handle. Use the native API
+// for inputs so that the actual MOS table determines how many can stay open.
+static inputhandle_t tryInput(const char *name) {
+#ifdef AGONDEV
+    return mos_fopen(name, FA_READ);
+#else
+    return fopen(name, "rb");
+#endif
+}
+
+void ioCloseInput(inputhandle_t fh) {
+#ifdef AGONDEV
+    mos_fclose(fh);
+#else
+    if(fclose(fh)) error(message[ERROR_FILEIO], 0);
+#endif
+}
+
+inputhandle_t ioOpenInput(const char *name) {
+    inputhandle_t fh = tryInput(name);
+    if(fh) return fh;
+
+    // MOS reports zero for both a full table and a missing file. Retry
+    // once, releasing a fully buffered source or the most distant caller.
+#ifndef AGONDEV
+    if(errno == EMFILE || errno == ENFILE)
+#endif
+    {
+        contentitem_t *ci, *victim = NULL;
+        for(ci = currentcontentitem; ci; ci = ci->parent) {
+            if(!ci->fh) continue;
+            victim = ci;
+            if(ci->eof) break;
+        }
+        if(victim) {
+            ioCloseInput(victim->fh);
+            victim->fh = 0;
+            if(!errorcount) fh = tryInput(name);
+        }
+    }
+    if(!fh && !errorcount) error("Error opening", "%s", name);
+    return fh;
+}
+
+// Size is only a hint. Leave room for one more byte to detect EOF on
+// the first read, even for an unterminated line. A complete legal line
+// must always fit if the size is stale or unavailable.
+size_t ioInputCapacity(inputhandle_t fh) {
+#ifdef AGONDEV
+    uint24_t size = getfilesize(fh);
+#elif defined(_MSC_VER)
+    struct _stat64 info;
+    if(_fstat64(_fileno(fh), &info)) return INPUT_BUFFERSIZE;
+    __int64 size = info.st_size;
+#else
+    struct stat info;
+    if(fstat(fileno(fh), &info)) return INPUT_BUFFERSIZE;
+    off_t size = info.st_size;
+#endif
+    if(size >= INPUT_BUFFERSIZE) return INPUT_BUFFERSIZE;
+    if(size <= LINEMAX) return LINEMAX + 1;
+    return (size_t)size + 1;
+}
+
+size_t ioReadInput(inputhandle_t fh, char *buffer, size_t count) {
+#ifdef AGONDEV
+    size_t got = mos_fread(fh, buffer, count);
+    if(got < count && !mos_feof(fh))
+#else
+    size_t got = fread(buffer, 1, count, fh);
+    if(got < count && ferror(fh))
+#endif
+    {
+        error(message[ERROR_READINGINPUT], 0);
+        return 0;
+    }
+    return got;
+}
+
+bool ioResumeInput(contentitem_t *ci) {
+    ci->fh = ioOpenInput(ci->name);
+    if(!ci->fh) return false;
+#ifdef AGONDEV
+    if(mos_flseek(ci->fh, ci->resumeOffset)) {
+#else
+    if(fseek(ci->fh, ci->resumeOffset, SEEK_SET)) {
+#endif
+        error(message[ERROR_FILEIO], "%s", ci->name);
+        return false;
+    }
+    return true;
+}
 
 FILE *ioOpenfile(const char *name, const char *mode) {
     FILE *fh = fopen(name, mode);
@@ -392,63 +491,4 @@ void emit_immediate(const operand_t *op, uint8_t suffix) {
     emit_8bit((op->immediate >> 8) & 0xFF);
     if(num == 2) validateRange16bit(&op->immediate, op->immediate_name);
     if(num == 3) emit_8bit((op->immediate >> 16) & 0xFF);
-}
-
-void initFileContentTable(void) {
-    filecontentsize = 0;
-    memset(filecontent, 0, sizeof(filecontent));
-}
-
-// sets read position in input stream
-// Will be called after 'prepareContentInput', before 'closeContentInput'
-void seekContentInput(contentitem_t *ci, uint24_t position) {
-    ci->filepos = position;
-
-    if(completefilebuffering) {
-        ci->readptr = ci->buffer + position;
-    }
-    else {
-        // Reset the buffer, the carried partial line with it: the seek is
-        // absolute, so nothing already read is worth keeping.
-        ci->bytesinbuffer = 0;
-        ci->rawinbuffer = 0;
-        ci->readptr = ci->buffer;
-        if(fseek(ci->fh, position, SEEK_SET)) {
-            error(message[ERROR_FILEIO],"%s",ci->name);
-            return;
-        }
-    }
-}
-
-void openContentInput(contentitem_t *ci, char *buffer) {
-    if(!completefilebuffering) {
-        ci->buffer = buffer;
-        ci->bytesinbuffer = 0;
-        ci->rawinbuffer = 0;
-        ci->fh = ioOpenfile(ci->name, "rb");
-        if(ci->fh == 0) return;
-        ci->size = ioGetfilesize(ci->fh);
-    }
-    ci->currentlinenumber = 0;
-    ci->inConditionalSection = inConditionalSection;
-    ci->readptr = ci->buffer;
-    ci->lastreadlength = 0;
-    ci->filepos = 0;
-
-    currentcontentitem = ci;
-    inConditionalSection = CONDITIONSTATE_NORMAL;
-}
-
-void closeContentInput(contentitem_t *ci, contentitem_t *callerci) {
-    if(!completefilebuffering) {    
-        ci->buffer = NULL;
-        ci->bytesinbuffer = 0;
-        ci->size = 0;
-        fclose(ci->fh);
-    }
-    ci->filepos = 0;
-    ci->readptr = NULL;
-
-    currentcontentitem = callerci;
-    inConditionalSection = ci->inConditionalSection;
 }

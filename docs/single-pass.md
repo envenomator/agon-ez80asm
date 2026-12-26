@@ -4,9 +4,17 @@ Based on upstream commit `a712e6542731d00cad4f364200ea9f3809bb8502`.
 
 The source traversal now parses and emits each source inclusion once. After that traversal, `resolveFixups()` evaluates only unresolved expressions and patches their output bytes. It never calls the source parser or instruction selector. Macro definitions are collected during their initial read rather than scanning and rewinding the input.
 
+## Input memory and MOS handles
+
+Each source and INCBIN allocates its buffer on the stack for the duration of that inclusion. Capacity is the file size plus one byte, with a minimum of 257 bytes (a full source line including LF) and a maximum of 16 KiB. The extra byte lets a short read signal EOF immediately. File size is only a sizing hint. Reads still determine the end of the stream. Each inclusion reads the file again. Macros and fixups share a saved filename per inclusion when needed.
+
+Parent streams stay open while children run. Native MOS input handles avoid the fixed-size C library stream table. If an open fails, MOS does not distinguish a full table from a missing file. The assembler releases one input and retries once when possible. On hosts it retries only for file descriptor exhaustion. It prefers a source buffered to EOF, then the oldest open ancestor. The binary output and optional listing stay open.
+
+A suspended parent continues from its unread buffer. Only a refill reopens it and seeks past all bytes previously read, including any partial line. The separate nesting limit in `MAXPROCESSDEPTH` still applies.
+
 ## Output memory and file offsets
 
-`OUTPUT_BUFFERSIZE` in `src/config.h` defaults to `65536UL`. It controls one fixed binary-output window and can also be overridden at compilation, for example with `-DOUTPUT_BUFFERSIZE=7` for stress tests. The existing input buffering and `-m` option are retained independently.
+`OUTPUT_BUFFERSIZE` in `src/config.h` defaults to `65536UL`. It controls one fixed binary-output window and can also be overridden at compilation, for example with `-DOUTPUT_BUFFERSIZE=7` for stress tests.
 
 A full window remains resident until another output byte arrives. Therefore, programs of **up to and including 65,536 bytes** are patched entirely in memory and written once at close. Larger programs spill full windows while assembling. During fixup, the same buffer loads aligned windows from the output file, flushing dirty windows before switching. Multi-byte fields can cross any window boundary, and the final partial window retains its exact length.
 
@@ -18,7 +26,7 @@ Only unresolved expressions allocate fixup records. Each contains the expression
 
 Fixup kinds cover 8/16/24/32-bit data, repeated initializers, relative branches, index displacements, bit numbers, RST vectors and IM selectors. Repeated initializers use a single record, regardless of the number of elements. Fixups perform deferred range validation and retain original diagnostic locations. Records are freed after fixup or on assembly failure.
 
-The **output buffer** is bounded; total assembler memory is not constant. Labels, macros, existing input buffers and pending expression records still use dynamic memory. `-x` reports the output-window size and peak fixup memory separately. Anonymous labels now have stable in-memory nodes instead of a temporary `.lbl` file.
+The **output buffer** is bounded; total assembler memory is not constant. Labels, macros, saved filenames and pending expression records still use dynamic memory. `-x` reports the output-window size and peak fixup memory separately. Anonymous labels now have stable in-memory nodes instead of a temporary `.lbl` file.
 
 Expressions that affect layout or assembly control must still be known immediately: ORG, alignment, reservation counts, EQU definitions, IF, ADL and similar directives. Forward EQU chains remain unsupported. An expression containing unresolved terms is syntax-checked without performing arithmetic on placeholders; division by zero is reported when the value can be evaluated.
 
@@ -30,12 +38,13 @@ Because include depth and macro usage are no longer discovered by an earlier sou
 
 ## Validation
 
-The original 27 test groups pass, including bundled programs, in normal and minimum-input-memory modes and with listings enabled. The new `Fixups` group adds 25 cases with independent expected bytes, including 64 KB boundaries, multiple windows, macro/local/anonymous labels, relocation, repeated data, listings and deferred errors.
+The original 27 test groups pass, including bundled programs, with and without listings. The new `Fixups` group adds 25 cases with independent expected bytes, including 64 KB boundaries, multiple windows, macro/local/anonymous labels, relocation, repeated data, listings and deferred errors.
 
 Additional checks:
 
-- The 25 cases pass with `OUTPUT_BUFFERSIZE=7` and `-m -l`.
-- The 25 cases pass under host AddressSanitizer and UndefinedBehaviorSanitizer, with UB failures made fatal. Leak checking is disabled because the existing program leaves its process-lifetime label/macro/input tables to process exit.
+- The 25 cases pass with `OUTPUT_BUFFERSIZE=7` and `-l`.
+- The 25 cases pass under host AddressSanitizer and UndefinedBehaviorSanitizer, with UB failures made fatal. Leak checking is disabled because the existing program leaves its process-lifetime labels, macros and saved filenames to process exit.
+- `input-handles.py` tests the host process with one, three, six and eight available input handles. It checks seven nested sources, INCBIN, a listing and refills after returning from child files.
 - `test_window_io.py` instruments the output stdio calls. It verifies no reads and one write for resident output, and tests cleanup after injected read/write/seek/close failures.
 - The Agon target compiles and links using the installed agondev toolchain. Hardware execution and Agon SD-card performance have not been measured.
 
@@ -44,7 +53,7 @@ Run the checks from the repository root:
 ```sh
 make
 bash test.sh
-bash test.sh -m -l
+bash test.sh -l
 python3 tests/Fixups/test_window_io.py
 
 # Keep host and Agon object files separate.

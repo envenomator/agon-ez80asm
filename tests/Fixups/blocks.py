@@ -34,7 +34,7 @@ subprocess.run(['python3',str(root/'tests/Fixups/regression.py'),str(test/'assem
 for mode in ['', 'preferred', 'after_first']:
  with tempfile.TemporaryDirectory(dir="/tmp") as d:
   output=Path(d)/'test.bin'
-  p=subprocess.run([str(test/'assembler'),'-m',str(source),str(output),'-c'],env=dict(env,BLOCK_FAIL=mode),capture_output=True,text=True)
+  p=subprocess.run([str(test/'assembler'),str(source),str(output),'-c'],env=dict(env,BLOCK_FAIL=mode),capture_output=True,text=True)
   assert 'runtime error:' not in p.stderr and 'AddressSanitizer' not in p.stderr,p.stderr
   if mode=='after_first':
    assert p.returncode!=0 and 'Error allocating memory' in p.stdout and not output.exists(),p.stdout+p.stderr

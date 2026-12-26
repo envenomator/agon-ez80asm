@@ -37,13 +37,6 @@ line257|$ZAP/test/regress/limits/tests|line_257.s|
 linelong|$ZAP/test/regress/limits/tests|line_code_long.s|
 crlf255|$ZAP/test/regress/limits/tests|line_crlf_255.s|
 crlf256|$ZAP/test/regress/limits/tests|line_crlf_256.s|
-line256m|$ZAP/test/regress/limits/tests|line_256.s| -m
-line257m|$ZAP/test/regress/limits/tests|line_257.s| -m
-linelongm|$ZAP/test/regress/limits/tests|line_code_long.s| -m
-crlf255m|$ZAP/test/regress/limits/tests|line_crlf_255.s| -m
-crlf256m|$ZAP/test/regress/limits/tests|line_crlf_256.s| -m
-opcodesm|$ZAP/test/corpus/Opcodes/tests|opcodes_l.s| -m
-rokkym|$ZAP/test/corpus/Z_PRG_Agon-Rokky/tests|rokky.s| -m
 immtrunc|$ZAP/test/regress/values/tests|imm_truncated.s|
 immwide|$ZAP/test/regress/values/tests|imm_wide.s|
 fills|$ZAP/test/regress/values/tests|fills.s|
@@ -56,7 +49,7 @@ listfwd|$ZAP/test/regress/listing/tests|list_forward.s| -l
 foldrst|$ZAP/test/regress/folds/tests|fold_forward_rst.s|
 orgfar|$ZAP/test/regress/addresses/tests|org_adl0_far.s|
 reloc|$ZAP/test/regress/addresses/tests|relocate_adl0_wide.s|
-bbcbasic|$ZAP/test/corpus/Z_PRG_Agon-bbc-basic-v/tests|bbcbasicvez.s| -m
+bbcbasic|$ZAP/test/corpus/Z_PRG_Agon-bbc-basic-v/tests|bbcbasicvez.s|
 SETEOF
 )
 
@@ -99,12 +92,9 @@ boots=$(grep -c "MOS Version" "$W/cap" || true)
 [ "${boots:-1}" -gt 1 ] && echo "WARNING: the machine reset $((boots - 1)) time(s)" >&2
 
 # Split the transcript into one chunk per run: stock first, then this build,
-# for each source in turn. A run starts at "Assembling <file>", except with -m,
-# where the memory banner is printed first and starts it instead. The timing
-# line is dropped, being the one thing that legitimately differs.
+# for each source in turn. Drop the timing line.
 tr -d '\r' < "$W/cap" | awk '
-    /^Setting minimum memory configuration/ { n++; started = 1 }
-    /^Assembling /                          { if (!started) n++; started = 0 }
+    /^Assembling / { n++ }
     n && !/^Done in /                       { print > (dir "/con." n) }
 ' dir="$W" -
 

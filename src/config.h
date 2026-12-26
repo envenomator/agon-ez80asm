@@ -23,12 +23,15 @@
 #define FILENAMEMAXLENGTH            64
 #define OUTPUTFILES                   2 // Output files (binary / optional listing spool)
 #ifndef OUTPUT_BUFFERSIZE
-#define OUTPUT_BUFFERSIZE         65536UL // Fixed binary output window, independent of -m
+#define OUTPUT_BUFFERSIZE         65536UL // Fixed binary output window
 #endif
 #if OUTPUT_BUFFERSIZE < 1
 #error OUTPUT_BUFFERSIZE must be positive
 #endif
-#define INPUT_BUFFERSIZE          16384 // For minimally buffered input files
+#define INPUT_BUFFERSIZE          16384 // Maximum per active source or INCBIN
+#if INPUT_BUFFERSIZE <= LINEMAX
+#error INPUT_BUFFERSIZE must hold a full line including LF
+#endif
 #define LISTING_OBJECTS_PER_LINE      4 // Listing hex 'objects' between PC / Line number
 #define TOKEN_MAX               LINEMAX // Token maximum length
 #define MAXNAMELENGTH                64 // Maximum name length of labels

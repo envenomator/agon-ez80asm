@@ -4,7 +4,7 @@ Build `bin/ez80asm`, then run from the repository root:
 
 ```sh
 ./test.sh
-./test.sh -m
+./test.sh -l
 ```
 
 Each category keeps its own readable `test.sh` and assembly fixtures in `tests/`.

@@ -148,23 +148,23 @@ typedef enum {
 #define CODE_SIL    0x52
 #define CODE_LIL    0x5B
 
+#ifdef AGONDEV
+typedef uint8_t inputhandle_t; // Native MOS handle, zero on failure
+#else
+typedef FILE *inputhandle_t;
+#endif
+
 typedef struct contentitem {
-    // Static items
-    char*           name;                         // name of the file
-    unsigned int    size;                         // size of the file
-    char*           buffer;                       // pointer to 1) full file content OR 2) partial content during minimal buffering
-    FILE*           fh;                           // filehandle
-    void*           next;
-    // Items changed during processing
-    char*           readptr;
-    uint24_t        filepos;                      // The current VIRTUAL position in a buffered file to read from. Needed for fseek purposes        
-    uint24_t        lastreadlength;
-    uint24_t        currentlinenumber;
-    char            labelscope[MAXNAMELENGTH+1];
-    uint8_t         inConditionalSection;
-    unsigned int    bytesinbuffer;                // only used during minimal input buffering
-    unsigned int    rawinbuffer;                  // bytes actually read into it, which is bytesinbuffer plus the
-                                                  // partial line past the last newline, carried to the front on refill
+    const char *name;
+    char *savedname; // shared by macros and fixups after this include returns
+    uint24_t currentlinenumber;
+    char labelscope[MAXNAMELENGTH+1];
+    struct contentitem *parent;
+    inputhandle_t fh;
+    size_t capacity;
+    long resumeOffset; // first byte beyond the buffered data
+    char *buffer, *readptr, *end, *lastline;
+    bool eof;
 } contentitem_t;
 
 typedef struct {

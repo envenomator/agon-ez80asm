@@ -14,7 +14,7 @@
  */
 struct fixup {
     fixup_t *next;
-    contentitem_t *source;
+    const char *source;
     macro_t *macro;
     union { void *anonymous; label_t *symbol; } target;
     bool simple;
@@ -78,7 +78,8 @@ static fixup_t *capture(const char *expression, label_t *symbol) {
     fixup_t *f = allocateFixup(size);
     if(!f) return NULL;
     memset(f, 0, sizeof(*f));
-    f->source = currentcontentitem;
+    f->source = saveSourceName();
+    if(!f->source) return NULL;
     f->macro = currentExpandedMacro;
     f->expansion = f->macro ? f->macro->currentExpandID : 0;
     f->simple = symbol != NULL;
@@ -116,7 +117,9 @@ void attachFixupAt(fixup_t *f, uint8_t kind, uint24_t count, uint8_t opcode, uin
 }
 
 static void restoreContext(const fixup_t *f) {
-    currentcontentitem = f->source;
+    static contentitem_t context;
+    currentcontentitem = &context;
+    context.name = f->source;
     currentcontentitem->currentlinenumber = f->line;
     strcpy(currentcontentitem->labelscope, f->text);
     currentExpandedMacro = f->macro;
