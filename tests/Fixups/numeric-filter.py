@@ -18,4 +18,19 @@ check('dw 9999,10000,0bh,01h+1\ndl 42,0001\ndw32 0,65536\n',
 check('db 1,"a,b", 2, 3 + 4, [1+1], $10+1, 10b\n',bytes([1,97,44,98,2,7,2,17,2]))
 check('db 42, ; missing\n',error='missing')
 check('db 42=7\n',error='list')
-print('13 additional numeric-filter cases passed')
+# Prefixed literals at the native 24-bit limit, beyond it and wrapping at 32 bits.
+for prefix, digit, widths in [('0x', 'f', (1, 6, 7, 8, 9)), ('0B', '1', (1, 24, 25, 32, 33))]:
+    for width in widths:
+        literal = digit * width
+        value = int(prefix + literal, 0) & 0xffffffff
+        check(f'dw32 {prefix}{literal}\n', value.to_bytes(4, 'little'))
+check('ld a,0XfE\nld bc,0b100000000\nld hl,0xAbCdEf\n',
+      bytes.fromhex('3e fe 01 00 01 00 21 ef cd ab'))
+# Suffix precedence, numeric-looking labels, arithmetic and deferred values.
+check('db 0b1h,0xAB+1,0b110-1,0xZ,0b2,0X0,0b0\n0xZ: equ 11\n0b2: equ 12\n',
+      bytes.fromhex('b1 ac 05 0b 0c 00 00'))
+check('dw later+0X10,0xF+later,0b11,0b1+later\nlater: equ 2\n',
+      bytes.fromhex('12 00 11 00 03 00 03 00'))
+check('db 0x1G\n', error='identifier')
+check('db 0b102\n', error='identifier')
+print('28 additional numeric-filter cases passed')
