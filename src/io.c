@@ -15,6 +15,7 @@
 #include "fixup.h"
 #ifdef AGONDEV
 #include <agon/mos.h>
+extern size_t readFatInput(FIL *file, char *buffer, size_t count);
 #else
 #include <errno.h>
 #include <sys/types.h>
@@ -140,27 +141,92 @@ void ioCommitInstruction(uint8_t length) {
     }
 #endif // else use standard remove()
 
-// Agondev stdio indexes a fixed array by MOS handle. Use the native API
-// for inputs so that the actual MOS table determines how many can stay open.
-static inputhandle_t tryInput(const char *name) {
 #ifdef AGONDEV
-    return mos_fopen(name, FA_READ);
-#else
-    return fopen(name, "rb");
-#endif
-}
+// Seven nested sources plus INCBIN. A retained slot is reclaimed before
+// opening another input. Only native handles consume MOS table entries.
+struct inputfile {
+    FIL file;
+    uint8_t native;
+    bool busy;
+};
+static struct inputfile inputs[MAXPROCESSDEPTH];
+static inputhandle_t retained;
+static char retainedName[LINEMAX+1];
 
-void ioCloseInput(inputhandle_t fh) {
+// Let MOS resolve prefixes, variables, wildcards and other special names.
+static bool literalPath(const char *name) {
+    const char *p;
+    for(p = name; *p; ++p) {
+        char c = *p;
+        if(p-name >= LINEMAX) return false;
+        if((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '.' || c == '/' ||
+           c == '_' || c == '-') continue;
+        return false;
+    }
+    return p != name;
+}
+#endif
+
+static void closeInput(inputhandle_t fh) {
 #ifdef AGONDEV
-    mos_fclose(fh);
+    if(fh->native) mos_fclose(fh->native);
+    else if(ffs_fclose(&fh->file) != FR_OK) error(message[ERROR_FILEIO], 0);
+    fh->busy = false;
 #else
     if(fclose(fh)) error(message[ERROR_FILEIO], 0);
 #endif
 }
 
+// A NULL name marks the outermost source. Drain the retained handle
+// even if the source itself was suspended under handle pressure.
+void ioFinishInput(inputhandle_t fh, const char *name) {
+#ifdef AGONDEV
+    if(retained) {
+        closeInput(retained);
+        retained = NULL;
+    }
+    if(fh && !fh->native && name && !errorcount) {
+        strcpy(retainedName, name); // bounded by literalPath at open
+        retained = fh;
+        return;
+    }
+#else
+    (void)name;
+#endif
+    if(fh) closeInput(fh);
+}
+
+static inputhandle_t tryInput(const char *name) {
+#ifdef AGONDEV
+    inputhandle_t fh;
+    if(retained) {
+        fh = retained;
+        retained = NULL;
+        if(!strcmp(name, retainedName) && ffs_flseek(&fh->file, 0) == FR_OK)
+            return fh;
+        closeInput(fh);
+        if(errorcount) return NULL;
+    }
+    for(fh = inputs; fh < inputs + MAXPROCESSDEPTH; ++fh) {
+        if(fh->busy) continue;
+        fh->native = 0;
+        if(!literalPath(name) || ffs_fopen(&fh->file, name, FA_READ) != FR_OK) {
+            fh->native = mos_fopen(name, FA_READ);
+            if(!fh->native) return NULL;
+        }
+        fh->busy = true;
+        return fh;
+    }
+    return NULL;
+#else
+    return fopen(name, "rb");
+#endif
+}
+
 inputhandle_t ioOpenInput(const char *name) {
     inputhandle_t fh = tryInput(name);
-    if(fh) return fh;
+    if(fh || errorcount) return fh;
 
     // MOS reports zero for both a full table and a missing file. Retry
     // once, releasing a fully buffered source or the most distant caller.
@@ -171,11 +237,14 @@ inputhandle_t ioOpenInput(const char *name) {
         contentitem_t *ci, *victim = NULL;
         for(ci = currentcontentitem; ci; ci = ci->parent) {
             if(!ci->fh) continue;
+#ifdef AGONDEV
+            if(!ci->fh->native) continue;
+#endif
             victim = ci;
             if(ci->eof) break;
         }
         if(victim) {
-            ioCloseInput(victim->fh);
+            closeInput(victim->fh);
             victim->fh = 0;
             if(!errorcount) fh = tryInput(name);
         }
@@ -189,7 +258,7 @@ inputhandle_t ioOpenInput(const char *name) {
 // must always fit if the size is stale or unavailable.
 size_t ioInputCapacity(inputhandle_t fh) {
 #ifdef AGONDEV
-    uint24_t size = getfilesize(fh);
+    uint32_t size = fh->native ? getfilesize(fh->native) : fh->file.obj.objsize;
 #elif defined(_MSC_VER)
     struct _stat64 info;
     if(_fstat64(_fileno(fh), &info)) return INPUT_BUFFERSIZE;
@@ -206,8 +275,9 @@ size_t ioInputCapacity(inputhandle_t fh) {
 
 size_t ioReadInput(inputhandle_t fh, char *buffer, size_t count) {
 #ifdef AGONDEV
-    size_t got = mos_fread(fh, buffer, count);
-    if(got < count && !mos_feof(fh))
+    size_t got = fh->native ? mos_fread(fh->native, buffer, count)
+                            : readFatInput(&fh->file, buffer, count);
+    if(got > count || (got < count && fh->native && !mos_feof(fh->native)))
 #else
     size_t got = fread(buffer, 1, count, fh);
     if(got < count && ferror(fh))
@@ -223,7 +293,8 @@ bool ioResumeInput(contentitem_t *ci) {
     ci->fh = ioOpenInput(ci->name);
     if(!ci->fh) return false;
 #ifdef AGONDEV
-    if(mos_flseek(ci->fh, ci->resumeOffset)) {
+    if(ci->fh->native ? mos_flseek(ci->fh->native, ci->resumeOffset)
+                      : ffs_flseek(&ci->fh->file, ci->resumeOffset)) {
 #else
     if(fseek(ci->fh, ci->resumeOffset, SEEK_SET)) {
 #endif

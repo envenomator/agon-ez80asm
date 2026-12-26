@@ -149,7 +149,7 @@ typedef enum {
 #define CODE_LIL    0x5B
 
 #ifdef AGONDEV
-typedef uint8_t inputhandle_t; // Native MOS handle, zero on failure
+typedef struct inputfile *inputhandle_t;
 #else
 typedef FILE *inputhandle_t;
 #endif

@@ -848,7 +848,7 @@ void handle_asm_incbin(void) {
         }
         if(errorcount || count < capacity) break;
     }
-    ioCloseInput(input);
+    ioFinishInput(input, token.start+1);
     binfilecount++;
     if((token.terminator != 0) && (token.terminator != ';')) error(message[ERROR_TOOMANYARGUMENTS],0);
 }
@@ -1369,7 +1369,7 @@ void processContent(const char *filename) {
     }
     if(!errorcount && inConditionalSection != CONDITIONSTATE_NORMAL)
         error(message[ERROR_MISSINGENDIF],0);
-    if(ci->fh) ioCloseInput(ci->fh);
+    ioFinishInput(ci->fh, callerci ? filename : NULL);
     currentcontentitem = callerci;
     inConditionalSection = condition;
     decreasecontentlevel();

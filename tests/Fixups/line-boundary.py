@@ -25,7 +25,12 @@ for flags in ((), ('-l',)):
     blob = bytes(range(256))*65
     check('db 1\nds 2\nincbin "data"\nds 3\nincbin "empty"\n',
           b'\x01\xff\xff' + blob, files={'data': blob, 'empty': b''}, flags=flags)
-    count += 4
+    # Rewind consecutive inputs, then switch from source to binary and back.
+    check('include "a.inc"\n'*2 + 'incbin "data"\n'*2 + 'include "a.inc"\n',
+          b'AA' + blob*2 + b'A', files={'a.inc': b'db 65\n', 'data': blob}, flags=flags)
+    check('include "a.inc"\ninclude "missing.inc"\n', error='Error opening',
+          files={'a.inc': b'db 65\n'}, flags=flags)
+    count += 6
     # Cross a refill boundary before reading a maximum-length line.
     check(';\n'*8188 + 'db 7 ;' + 'x'*250 + '\n', b'\x07', flags=flags)
     count += 1

@@ -12,7 +12,7 @@ extern char filename[OUTPUTFILES][FILENAMEMAXLENGTH + 1];    // binary output an
 extern FILE* filehandle[OUTPUTFILES];
 
 inputhandle_t ioOpenInput(const char *name);
-void ioCloseInput(inputhandle_t fh);
+void ioFinishInput(inputhandle_t fh, const char *name);
 size_t ioInputCapacity(inputhandle_t fh);
 size_t ioReadInput(inputhandle_t fh, char *buffer, size_t count);
 bool ioResumeInput(contentitem_t *ci);

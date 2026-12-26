@@ -8,7 +8,11 @@ The source traversal now parses and emits each source inclusion once. After that
 
 Each source and INCBIN allocates its buffer on the stack for the duration of that inclusion. Capacity is the file size plus one byte, with a minimum of 257 bytes (a full source line including LF) and a maximum of 16 KiB. The extra byte lets a short read signal EOF immediately. File size is only a sizing hint. Reads still determine the end of the stream. Each inclusion reads the file again. Macros and fixups share a saved filename per inclusion when needed.
 
-Parent streams stay open while children run. Native MOS input handles avoid the fixed-size C library stream table. If an open fails, MOS does not distinguish a full table from a missing file. The assembler releases one input and retries once when possible. On hosts it retries only for file descriptor exhaustion. It prefers a source buffered to EOF, then the oldest open ancestor. The binary output and optional listing stay open.
+On Agon, ordinary ASCII paths containing letters, digits, dots, underscores, hyphens and slashes use caller-owned FatFS file objects. Special paths and unsuccessful direct opens go through native MOS path resolution. Direct inputs use no MOS handle slots. The assembler checks the result returned by FatFS reads directly so it can distinguish errors from EOF on MOS 2.x.
+
+Parent streams stay open while children run. The assembler retains one completed direct input for the next open. An identical path rewinds that file and reads it again. A different path, a failed rewind or the end of assembly closes it. No source or binary data survives in a cache.
+
+MOS returns zero for both a full native handle table and a missing file. After a failed native open, the assembler releases one native input if possible and retries once. On hosts it retries only for file descriptor exhaustion. It prefers a source buffered to EOF, then the oldest open ancestor. The binary output and optional listing stay open.
 
 A suspended parent continues from its unread buffer. Only a refill reopens it and seeks past all bytes previously read, including any partial line. The separate nesting limit in `MAXPROCESSDEPTH` still applies.
 
