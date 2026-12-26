@@ -1139,21 +1139,30 @@ instruction_t instructions[] = {
     {"xor",         EZ80, 0, sizeof(operands_xor)/sizeof(operandlist_t), operands_xor,NULL,NULL}
 };
 
-static instruction_t *common_ld, *common_call, *common_jp;
+static instruction_t *common_ld, *common_call, *common_jp, *common_jr;
+static instruction_t *common_push, *common_pop;
 
 // These built-ins cannot be shadowed by macros. Keep their shared table
 // entries so matching, suffix handling and emission retain the ordinary path.
 instruction_t *instruction_lookup(const char *name) {
-    switch(TOLOWER(name[0])) {
+    // Setting bit 5 folds ASCII case only for comparisons with lowercase
+    // letters. Keep the original name intact for the general hash lookup.
+    switch(name[0] | 0x20) {
         case 'l':
-            if(TOLOWER(name[1]) == 'd' && name[2] == 0 && common_ld) return common_ld;
+            if((name[1] | 0x20) == 'd' && !name[2] && common_ld) return common_ld;
             break;
         case 'c':
-            if(TOLOWER(name[1]) == 'a' && TOLOWER(name[2]) == 'l' &&
-               TOLOWER(name[3]) == 'l' && name[4] == 0 && common_call) return common_call;
+            if((name[1] | 0x20) == 'a' && (name[2] | 0x20) == 'l' &&
+               (name[3] | 0x20) == 'l' && !name[4] && common_call) return common_call;
+            break;
+        case 'p':
+            if((name[1] | 0x20) == 'o' && (name[2] | 0x20) == 'p' && !name[3] && common_pop) return common_pop;
+            if((name[1] | 0x20) == 'u' && (name[2] | 0x20) == 's' &&
+               (name[3] | 0x20) == 'h' && !name[4] && common_push) return common_push;
             break;
         case 'j':
-            if(TOLOWER(name[1]) == 'p' && name[2] == 0 && common_jp) return common_jp;
+            if((name[1] | 0x20) == 'r' && !name[2] && common_jr) return common_jr;
+            if((name[1] | 0x20) == 'p' && !name[2] && common_jp) return common_jp;
             break;
     }
     uint8_t index;
@@ -1198,6 +1207,9 @@ void initInstructionTable(void) {
       }
    }
     // The common entries are initially NULL, so these calls search the table.
+    common_push = instruction_lookup("push");
+    common_pop = instruction_lookup("pop");
+    common_jr = instruction_lookup("jr");
     common_ld = instruction_lookup("ld");
     common_call = instruction_lookup("call");
     common_jp = instruction_lookup("jp");
