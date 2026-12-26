@@ -154,7 +154,39 @@ static bool fixupOutOfRange(const int32_t *value, uint8_t width) {
     }
 }
 
-bool hasFixups(void) { return first != NULL; }
+// Once a fixup is resolved its count can hold an exclusive end offset.
+// Link only completed records: the current record's next pointer must
+// remain intact until the resolution loop advances. Blocks own the storage.
+static fixup_t *rangeHead, *rangeTail;
+
+static void addListingRange(fixup_t *f, uint24_t end) {
+    if(rangeTail && f->offset <= rangeTail->count) {
+        // Indexed BIT can capture the opcode before the preceding displacement.
+        // A one-byte reversal cannot cross the gap to an earlier range.
+        if(f->offset < rangeTail->offset) {
+            if(rangeTail->offset - f->offset > 1) {
+                // For larger reversals conservatively cover all earlier gaps.
+                rangeHead->count = rangeTail->count;
+                rangeTail = rangeHead;
+            }
+            if(f->offset < rangeTail->offset) rangeTail->offset = f->offset;
+        }
+        if(end > rangeTail->count) rangeTail->count = end;
+        return;
+    }
+    if(rangeTail) rangeTail->next = f;
+    else rangeHead = f;
+    rangeTail = f;
+    f->count = end;
+}
+
+bool nextListingRange(uint24_t *start, uint24_t *end) {
+    if(!rangeHead) return false;
+    *start = rangeHead->offset;
+    *end = rangeHead->count;
+    rangeHead = rangeHead == rangeTail ? NULL : rangeHead->next;
+    return true;
+}
 
 void resolveFixups(void) {
     fixup_t *f;
@@ -245,6 +277,7 @@ void resolveFixups(void) {
             ioPatchValue(offset, &value, width);
             offset += width;
         }
+        if(listing && offset > f->offset) addListingRange(f, offset);
     }
     address = savedAddress;
     relocate = savedRelocate;
@@ -262,6 +295,7 @@ void freeFixups(void) {
     }
     blockcursor = NULL;
     blockremaining = 0;
+    rangeHead = rangeTail = NULL;
     first = last = lastFixup = NULL;
     fixupmemsize = 0;
 }

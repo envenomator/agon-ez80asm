@@ -13,7 +13,7 @@ fixup_t *captureSymbolFixup(label_t *symbol, const char *name);
 void attachFixupAt(fixup_t *f, uint8_t kind, uint24_t count, uint8_t opcode, uint24_t offset);
 void negateFixup(fixup_t *f);
 void attachFixup(fixup_t *f, uint8_t kind, uint24_t count, uint8_t opcode);
-bool hasFixups(void);
+bool nextListingRange(uint24_t *start, uint24_t *end);
 void resolveFixups(void);
 void freeFixups(void);
 #endif

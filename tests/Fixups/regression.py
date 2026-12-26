@@ -70,6 +70,12 @@ check('org 0\njr @f\n@@: db 1\njr @b\njr @n\n@@: db 2\n',
       bytes.fromhex('18 00 01 18 fd 18 00 02'))
 check('org 0\ndl target\ninclude "child.s"\ntarget: db 7\n',
       bytes.fromhex('04 00 00 08 07'), files={'child.s': b'db value\nvalue: equ 8\n'})
+# Sparse ranges sharing a row, reversed opcode/displacement order, a
+# repeated patch and a long unpatched tail still printed in console mode.
+check('db 1,v,2,v,3,4,5,6,7,8,9\nbit bno,(iy+disp)\nblkb 9,v\n'
+      'v: equ 42\nbno: equ 5\ndisp: equ 3\nblkb 2048,7\n',
+      bytes([1,42,2,42,3,4,5,6,7,8,9]) + bytes.fromhex('fd cb 03 6e') +
+      b'*' * 9 + bytes([7]) * 2048, flags=('-l', '-d'))
 # Repeated initializers have one fixup regardless of their length. Fields at
 # 65535 straddle the default window boundary; final patch revisits the tail.
 for size in (65535, 65536, 65537, 131075):

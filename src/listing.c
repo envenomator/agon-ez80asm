@@ -147,23 +147,48 @@ void listEmit8bit(uint8_t value) {
     _listObjects[_listLineObjectCount++] = value; 
 }
 
+// Half-open binary offsets. A zero end means no corrections remain.
+static uint24_t patchStart, patchEnd;
+
 // Update only the fixed object columns, never hex-looking source text.
 static bool patchLine(char *p, char *end, uint24_t *offset) {
     bool changed = false;
     if(p < end && *p == '\r') p++; // header ends with LF CR
-    // Source and continuation rows have their first byte in column 8.
-    // The header and macro comments have no hex byte followed by a space here.
+    // Header and macro comments have no hex byte followed by a space here.
     if(end - p < 10 || p[6] != ' ' || p[7] == ' ' || p[9] != ' ') return false;
     p += 7;
-    for(unsigned int i = 0; i < LISTING_OBJECTS_PER_LINE && end - p >= 3; i++, p += 3) {
-        if(p[0] == ' ' || p[2] != ' ') break;
-        unsigned char byte = ioReadOutputByte((*offset)++);
-        if(errorcount) break;
-        if(p[0] != digits[byte >> 4] || p[1] != digits[byte & 15]) {
-            p[0] = digits[byte >> 4];
-            p[1] = digits[byte & 15];
-            changed = true;
+    // Source rows pad unused columns with spaces. Continuations may
+    // end immediately after the last byte, so check the row length first.
+    uint24_t pos = *offset;
+#if LISTING_OBJECTS_PER_LINE == 4
+    if(end - p >= 12 && p[9] != ' ') *offset += 4;
+    else if(end - p >= 9 && p[6] != ' ') *offset += 3;
+    else if(end - p >= 6 && p[3] != ' ') *offset += 2;
+    else (*offset)++;
+#else
+    char *column = p;
+    for(unsigned int i = 0; i < LISTING_OBJECTS_PER_LINE && end - column >= 3; i++, column += 3) {
+        if(column[0] == ' ' || column[2] != ' ') break;
+        (*offset)++;
+    }
+#endif
+    if(*offset <= patchStart) return false;
+    while(pos < *offset) {
+        if(pos >= patchStart) {
+            unsigned char byte = ioReadOutputByte(pos);
+            if(errorcount) break;
+            if(p[0] != digits[byte >> 4] || p[1] != digits[byte & 15]) {
+                p[0] = digits[byte >> 4];
+                p[1] = digits[byte & 15];
+                changed = true;
+            }
+            if(pos + 1 == patchEnd && !nextListingRange(&patchStart, &patchEnd)) {
+                patchEnd = 0;
+                break;
+            }
         }
+        pos++;
+        p += 3;
     }
     return changed;
 }
@@ -179,10 +204,13 @@ void listFinish(void) {
     flushRows();
     // With no deferred values the spool already contains the final bytes.
     if(errorcount) return;
-    bool patch = hasFixups();
-    if(!patch && !consolelist_enabled) return;
+    if(!nextListingRange(&patchStart, &patchEnd)) {
+        if(!consolelist_enabled) return;
+        patchEnd = 0;
+    }
     if(fflush(fh)) goto fail;
-    for(;;) {
+    // Console output still needs the entire listing, including the tail.
+    while(patchEnd || consolelist_enabled) {
         if(fseek(fh, position, SEEK_SET)) goto fail;
         size_t got = fread(block, 1, sizeof(block) - 1, fh);
         if(ferror(fh) || (got < sizeof(block) - 1 && !feof(fh))) goto fail;
@@ -197,7 +225,7 @@ void listFinish(void) {
         }
         bool changed = false;
         char *end = block + used;
-        for(char *p = block; patch && p < end; ) {
+        for(char *p = block; patchEnd && p < end; ) {
             char *lf = memchr(p, '\n', end - p);
             if(patchLine(p, lf ? lf : end, &offset)) changed = true;
             if(errorcount) return;
