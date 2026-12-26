@@ -26,16 +26,17 @@ char *extendContentLine(contentitem_t *ci);
 static inline uint24_t getnextContentLine(char *dst, contentitem_t *ci) {
     char *start = ci->readptr;
     char *lf = memchr(start, '\n', ci->end - start);
-    char *next;
-    if(lf && lf - start <= LINEMAX) next = lf + 1;
+    // Reuse the checked distance for both the copy and the next cursor.
+    size_t len;
+    if(lf && (len = lf - start) <= LINEMAX) len++; // include LF
     else {
-        next = extendContentLine(ci);
+        char *next = extendContentLine(ci);
         if(!next) return 0;
         start = ci->readptr; // refill may have moved the partial line
+        len = next - start;
     }
-    size_t len = next - start;
     ci->lastline = start;
-    ci->readptr = next;
+    ci->readptr = start + len;
     memcpy(dst, start, len);
     dst[len] = 0;
     return len;

@@ -478,9 +478,13 @@ static void parseLine(char *src) {
         // Skip the usual alphabetic prefix without a table lookup per byte.
         while((uint8_t)*src > ';') src++;
         char *dot = NULL;
-        while(!ISMNEMONICEND(*src)) {
-            if(*src == '.' && !dot) dot = src;
-            src++;
+        // Spaces and tabs end most mnemonics. Only consult the delimiter
+        // table for other characters, including dots in labels and suffixes.
+        if(*src != ' ' && *src != '\t') {
+            while(!ISMNEMONICEND(*src)) {
+                if(*src == '.' && !dot) dot = src;
+                src++;
+            }
         }
         char end = *src;
         *src = 0;
