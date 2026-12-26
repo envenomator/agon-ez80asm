@@ -12,6 +12,9 @@
 
 bool err_str2num;
 
+// Shifted digits leave the low bits clear, so addition can replace the
+// more expensive 32-bit OR for both binary and hexadecimal conversion.
+
 // transform a binary string to a uint32_t number
 // string must end with 0 and contain only valid characters (0..1)
 int32_t str2bin(const char *string) {
@@ -21,7 +24,7 @@ int32_t str2bin(const char *string) {
     while(*string) {
         if((*string == '0') || (*string == '1')) {x = *string - '0';}
         else err_str2num = true;
-        result = (result << 1) | x;
+        result = (result << 1) + x;
         string++;
     }
     return result;
@@ -42,7 +45,7 @@ int32_t str2hex(const char *string) {
             if((c >= 'A') && (c <= 'F')) { x = c - 'A' + 10; }
         else err_str2num = true;
         }
-        result = (result << 4) | x;
+        result = (result << 4) + x;
         string++;
     }
     return result;
@@ -67,6 +70,31 @@ int32_t str2dec(const char *string) {
  * Keep the legacy invalid-digit behavior (reuse the previous digit), since
  * some callers inspect the result independently of err_str2num. */
 static int32_t suffixedNumber(const char *string, uint8_t length, bool hex) {
+    // Use the native eZ80 accumulator to avoid wide shifts
+    // for short suffix literals, retaining the last digit on invalid input.
+    if(!hex && length <= 24) {
+        uint24_t n = 0;
+        uint8_t bit = 0;
+        while(length-- && *string) {
+            uint8_t digit = *string++ - '0';
+            if(digit <= 1) bit = digit;
+            else err_str2num = true;
+            n = n + n + bit;
+        }
+        return n;
+    }
+    if(hex && length <= 6) {
+        uint24_t n = 0;
+        uint8_t nibble = 0;
+        while(length-- && *string) {
+            uint8_t digit = hexDigit(*string++);
+            if(digit <= 15) nibble = digit;
+            else err_str2num = true;
+            n = (n << 4) + nibble;
+        }
+        return n;
+    }
+    // Longer literals retain the full 32-bit wraparound semantics.
     uint32_t result = 0;
     uint8_t x = 0;
     while(length-- && *string) {
@@ -78,12 +106,12 @@ static int32_t suffixedNumber(const char *string, uint8_t length, bool hex) {
                 if(c >= 'A' && c <= 'F') x = c - 'A' + 10;
                 else err_str2num = true;
             }
-            result = (result << 4) | x;
+            result = (result << 4) + x;
         }
         else {
             if(c == '0' || c == '1') x = c - '0';
             else err_str2num = true;
-            result = (result << 1) | x;
+            result = (result << 1) + x;
         }
     }
     return result;
@@ -170,7 +198,7 @@ int32_t str2numOrLabel(const char *string, uint8_t length) {
         if(digits) {
             uint8_t hi = hexDigit(digits[0]), lo = hexDigit(digits[1]);
             err_str2num = (hi | lo) > 15;
-            return (uint8_t)((hi << 4) | lo);
+            return err_str2num ? 0 : hexByte(hi, lo);
         }
     }
     if((uint8_t)(first - '0') <= 9 || first == '$' || first == '#' || first == '%')

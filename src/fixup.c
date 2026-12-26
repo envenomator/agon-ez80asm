@@ -265,21 +265,25 @@ void resolveFixups(void) {
                 if(value < -128 || value > 127) FIX_ERROR(message[ERROR_DISPLACEMENT_RANGE], "%d", value);
                 width = 1;
                 break;
-            case FIX_BIT:
+            case FIX_BIT: {
+                static const uint8_t bits[] = {0, 8, 16, 24, 32, 40, 48, 56};
                 if(value < 0 || value > 7) { FIX_ERROR(message[ERROR_INVALIDBITNUMBER], "%s", expression); break; }
-                value = f->opcode | (value << 3);
+                value = f->opcode | bits[(uint8_t)value];
                 width = 1;
                 break;
+            }
             case FIX_RST:
                 if(value < 0 || value > 0x38 || (value & 7)) FIX_ERROR(message[ERROR_ILLEGALRESTARTADDRESS], "%s", expression);
-                value |= f->opcode;
+                value = (uint8_t)value | f->opcode;
                 width = 1;
                 break;
-            case FIX_IM:
-                if(value < 0 || value > 2) { FIX_ERROR(message[ERROR_ILLEGALINTERRUPTMODE], "%s", expression); break; }
-                value = f->opcode | ((value ? value + 1 : 0) << 3);
+            case FIX_IM: {
+                static const uint8_t modes[] = {0, 0x10, 0x18};
+                if(value < 0 || value > 2) FIX_ERROR(message[ERROR_ILLEGALINTERRUPTMODE], "%s", expression);
+                else value = f->opcode | modes[(uint8_t)value];
                 width = 1;
                 break;
+            }
         }
 #undef FIX_ERROR
 #undef FIX_WARNING

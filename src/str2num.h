@@ -20,4 +20,13 @@ static inline uint8_t hexDigit(uint8_t c) {
     return (uint8_t)(c - 'a') <= 5 ? c - 'a' + 10 : 255;
 }
 
+// Both digits must have passed hexDigit validation before indexing.
+static inline uint8_t hexByte(uint8_t hi, uint8_t lo) {
+    static const uint8_t high[] = {
+        0x00, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70,
+        0x80, 0x90, 0xa0, 0xb0, 0xc0, 0xd0, 0xe0, 0xf0
+    };
+    return high[hi] | lo;
+}
+
 #endif // STR2NUM_H

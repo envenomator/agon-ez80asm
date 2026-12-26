@@ -769,7 +769,7 @@ static bool dataConstant(streamtoken_t *token, char *p, uint8_t wordtype, int32_
         if(hi > 15) return false;
         uint8_t lo = hexDigit(p[1]);
         if(lo > 15) return false;
-        n = (hi << 4) | lo;
+        n = hexByte(hi, lo);
         p += prefix ? 2 : 3;
     }
     else if((uint8_t)(*p - '0') <= 9) {

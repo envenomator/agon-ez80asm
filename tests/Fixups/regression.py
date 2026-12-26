@@ -101,6 +101,20 @@ check('value: equ later\nlater: equ 3\n', error='identifier')
 check('org 0\ndl later\ndl later\ndb later+1\nlater: db 9\n',
       bytes.fromhex('07 00 00 07 00 00 08 09'))
 check('db value\nvalue: equ 1\nvalue: equ 2\n', error='defined')
+# Exercise both sides of the native/wide suffix conversion boundary.
+check('dw32 ABCDEFh,1234567h,FFFFFFFFh,100000000h\n'
+      'dw32 111111111111111111111111b,1000000000000000000000000b\n',
+      bytes.fromhex('ef cd ab 00 67 45 23 01 ff ff ff ff 00 00 00 00 ff ff ff 00 00 00 00 01'))
+# Forward opcode fields must validate before narrowing to one byte.
+for i in range(8):
+    check(f'bit index,a\nrst vector\nindex: equ {i}\nvector: equ {8*i}\n',
+          bytes([0xcb, 0x47 + 8*i, 0xc7 + 8*i]))
+for i, opcode in enumerate((0x46, 0x56, 0x5e)):
+    check(f'im mode\nmode: equ {i}\n', bytes([0xed, opcode]))
+check('bit index,a\nindex: equ 256\n', error='bit')
+check('im mode\nmode: equ 256\n', error='interrupt')
+check('rst vector\nvector: equ 256\n', error='restart')
+
 # Fast literals retain suffix precedence, $, signed and full-width values.
 check('org 0\ndb 0bh,101b,0x2a\ndw32 -1\ndl $\n',
       bytes.fromhex('0b 05 2a ff ff ff ff 07 00 00'))
