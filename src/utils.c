@@ -380,14 +380,57 @@ uint8_t copyLiteralToken(const char *from, char *to) {
 // Gets the value from an expression, possible consisting of values, labels and operators
 static int32_t evaluateExpression(char *str, requiredResult_t requirement);
 
+// Recognize exactly two terms. Validate the entire expression before
+// resolving either symbol so a miss can still use the full evaluator.
+static bool simpleArithmetic(char *start, char *end, uint24_t number, bool known, requiredResult_t requirement, int32_t *value) {
+    if(!end) return false;
+    bool literal = *start == '\'';
+    if(literal) {
+        if(!start[1] || start[2] != '\'') return false;
+        end = start + 3;
+    }
+    else if(start == end || *start == '[' || ISOPERATOR(*start) ||
+            (size_t)(end - start) > MAXNAMELENGTH) return false;
+
+    char *p = end;
+    while(ISSPACE(*p)) p++;
+    char op = *p;
+    if(op != '+' && op != '-') return false;
+    p++;
+    while(ISSPACE(*p)) p++;
+    if(!*p || ISOPERATOR(*p) || *p == '[' || *p == '\'') return false;
+    char *rhs = p;
+    while(!ISEXPRESSIONEND(*p)) p++;
+    if(*p || p == rhs || (size_t)(p - rhs) > MAXNAMELENGTH) return false;
+
+    int32_t left;
+    if(literal) left = (uint8_t)start[1];
+    else if(known) left = number;
+    else {
+        char saved = *end;
+        *end = 0;
+        left = resolveNumber(start, end - start, requirement);
+        *end = saved;
+    }
+    int32_t right;
+    uint8_t digit = (uint8_t)(*rhs - '0');
+    if(digit <= 9 && !rhs[1]) right = digit;
+    else if(digit <= 9 && (uint8_t)(rhs[1] - '0') <= 9 && !rhs[2])
+        right = digit * 10 + (rhs[1] - '0');
+    else right = resolveNumber(rhs, p - rhs, requirement);
+    if(expressionUnknown) *value = 0;
+    else *value = op == '+' ? (uint32_t)left + right : (uint32_t)left - right;
+    return true;
+}
+
 #if defined(__GNUC__)
 __attribute__((noinline))
 #endif
-static int32_t deferredExpression(char *str, requiredResult_t requirement) {
-    int32_t value;
+static int32_t deferredExpression(char *str, requiredResult_t requirement, char *end, bool known, int32_t value) {
     lastFixup = NULL;
     expressionUnknown = false;
-    value = evaluateExpression(str, requirement);
+    if(!simpleArithmetic(str, end, value, known, requirement, &value))
+        value = evaluateExpression(str, requirement);
     if(expressionUnknown && !errorcount) {
         lastFixup = captureFixup(str);
         return 0;
@@ -396,7 +439,7 @@ static int32_t deferredExpression(char *str, requiredResult_t requirement) {
 }
 
 /* Single tokens bypass the operator loop and can bind directly to a symbol.
- * Compound expressions retain the original evaluator and full 32-bit rules. */
+ * Reuse the token boundary for simple sums and differences. */
 int32_t getExpressionValue(char *str, requiredResult_t requirement) {
     char *start = str, *end, *tail;
     char terminator;
@@ -412,15 +455,18 @@ int32_t getExpressionValue(char *str, requiredResult_t requirement) {
         uint8_t second = (uint8_t)(start[1] - '0');
         if(second <= 9 && !start[2]) return digit * 10 + second;
         if(digit == 0) {
-            // Only accept complete literals that fit in 24 bits. Check the
-            // length once after scanning. Longer values, labels and compound
-            // expressions fall through to the original 32-bit evaluator.
+            // Reuse a scanned hex term only when it fits in 24 bits.
+            // Longer values require the full 32-bit conversion.
             char *digits = start + 2;
             char *p = digits;
             uint24_t n = 0;
             if((start[1] | 0x20) == 'x') {
                 n = scanHexDigits(&p);
-                if(!*p && p != digits && (size_t)(p - digits) <= 6) return n;
+                if(p != digits && (size_t)(p - digits) <= 6) {
+                    if(!*p) return n;
+                    if(*p == '+' || *p == '-' || ISSPACE(*p))
+                        return deferredExpression(start, requirement, p, true, n);
+                }
             }
             else if((start[1] | 0x20) == 'b') {
                 n = scanBinaryDigits(&p);
@@ -438,10 +484,10 @@ int32_t getExpressionValue(char *str, requiredResult_t requirement) {
     if(*end) {
         tail = end;
         while(ISSPACE(*tail)) tail++;
-        if(*tail) return deferredExpression(str, requirement);
+        if(*tail) return deferredExpression(start, requirement, end, false, 0);
     }
     if(end == start || (size_t)(end - start) > MAXNAMELENGTH || *start == '\'' || *start == '[')
-        return deferredExpression(str, requirement);
+        return deferredExpression(str, requirement, NULL, false, 0);
     terminator = *end;
     *end = 0;
     // Decimal digits and the $, # and % prefixes are all at or below
@@ -464,7 +510,7 @@ int32_t getExpressionValue(char *str, requiredResult_t requirement) {
         return 0;
     }
     *end = terminator;
-    return deferredExpression(str, requirement);
+    return deferredExpression(str, requirement, NULL, false, 0);
 }
 
 static int32_t evaluateExpression(char *str, requiredResult_t requirement) {

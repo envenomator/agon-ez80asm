@@ -177,4 +177,14 @@ check('org 0\nld.lil ix,target\n; comment\n\nvalue: equ 7\n'
 # instructions and leave separators inside directive strings and literals.
 check('  ; ignored\n\torg 0\n\tentry.name: ld.lil hl,entry.name ; comment\n'
       '  .db "a,;=",\';\'\n', bytes.fromhex('5b 21 00 00 00') + b'a,;=;')
+# Two-term arithmetic, including 24-bit carries and deferred operands.
+check('dw32 0xFFFFFF + 1,0x0-1,0x8000 + 16,0xffffffff-1\n',
+      bytes.fromhex('00000001 ffffffff 10800000 feffffff'))
+check("db 'A'+80H,'+'-1,0b11 + 12,15-9\n", bytes.fromhex('c1 2a 0f 06'))
+check('org 0\ndb finish-start,finish - 1,0x10 + start\n'
+      'start: db finish-start\nfinish: db start+2\n', bytes([1, 3, 19, 1, 5]))
+# Preserve left-to-right evaluation, grouping and unary signs.
+check('db 2+3*4,2+[3*4],9+-2,0x10 - -2\n', bytes([20, 14, 7, 18]))
+check('db 0x10 + missing\n', error='identifier')
+check('ds missing-1\nmissing: equ 3\n', error='identifier')
 print(f'{checks} fixup cases passed')
