@@ -184,7 +184,7 @@ char * readMacroBody(contentitem_t *ci) {
         uint8_t skipdot;
         ci->currentlinenumber++;
         if(listing) {
-            listStartLine(tmp, ci->currentlinenumber);
+            listStartLine(tmp, length, ci->currentlinenumber);
             listEndLine();
         }
         while(*tmp && ISSPACE(*tmp)) tmp++;

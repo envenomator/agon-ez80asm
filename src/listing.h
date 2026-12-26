@@ -5,7 +5,7 @@
 
 void listInit(void);
 void listFinish(void);
-void listStartLine(const char *line, unsigned int linenumber);
+void listStartLine(const char *line, size_t length, unsigned int linenumber);
 void listEndLine(void);
 void listPrintDSLines(int number, int value);
 void listEmit8bit(uint8_t value);

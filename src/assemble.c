@@ -1446,8 +1446,9 @@ void processMacro(void) {
     // process body
     macrolinenumber = 1;
     lastmacrolineptr = macrolineptr;
-    while(getnextMacroLine(&macrolineptr, macroline)) {
-        if(listing) listStartLine(macroline, macrolinenumber);
+    uint24_t length;
+    while((length = getnextMacroLine(&macrolineptr, macroline))) {
+        if(listing) listStartLine(macroline, length, macrolinenumber);
         char *src = macroline;
         while(ISSPACE(*src)) src++;
         parseLine(src);
@@ -1515,15 +1516,20 @@ __attribute__((noinline))
 static void processLines(contentitem_t *ci) {
     char line[LINEBUFFERSIZE];
     bool processedmacro = false;
-    while(getnextContentLine(line, ci)) {
+    size_t len;
+    while((len = nextContentSpan(ci))) {
         ci->currentlinenumber++;
-        if(listing) listStartLine(line, ci->currentlinenumber);
-
-        // Empty and comment-only lines still participate in listing output.
+        // The reader has checked the line length, even for comments.
+        // Keep the original text for listings and diagnostics.
+        const char *start = ci->lastline;
+        if(listing) listStartLine(start, len, ci->currentlinenumber);
+        else if(*start == ';' || *start == '\n') continue;
+        memcpy(line, start, len);
+        line[len] = 0;
         char *src = line;
         // Short-circuit at the terminator, then consume any remaining whitespace.
         while(src[0] == ' ' && src[1] == ' ' && src[2] == ' ' && src[3] == ' ') src += 4;
-        while(ISSPACE(*src)) src++;
+        while((uint8_t)*src <= ' ' && ISSPACE(*src)) src++;
         if(*src && *src != ';') {
             parseLine(src);
             if(!currentline.current_macro) processInstructions();

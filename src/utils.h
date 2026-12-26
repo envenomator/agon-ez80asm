@@ -21,9 +21,9 @@ uint8_t  getDefineValueToken(streamtoken_t *token, char *src);
 char *saveSourceName(void);
 char *extendContentLine(contentitem_t *ci);
 
-// A complete line usually needs just one search and one writable copy.
-// Retain the original bytes in the input buffer for diagnostics.
-static inline uint24_t getnextContentLine(char *dst, contentitem_t *ci) {
+// Advance over a complete, length-checked line. The bytes at lastline
+// include the LF when present and need not be zero-terminated.
+static inline uint24_t nextContentSpan(contentitem_t *ci) {
     char *start = ci->readptr;
     char *lf = memchr(start, '\n', ci->end - start);
     // Reuse the checked distance for both the copy and the next cursor.
@@ -37,7 +37,14 @@ static inline uint24_t getnextContentLine(char *dst, contentitem_t *ci) {
     }
     ci->lastline = start;
     ci->readptr = start + len;
-    memcpy(dst, start, len);
+    return len;
+}
+
+// Macro definitions always need a writable, terminated copy.
+static inline uint24_t getnextContentLine(char *dst, contentitem_t *ci) {
+    size_t len = nextContentSpan(ci);
+    if(!len) return 0;
+    memcpy(dst, ci->lastline, len);
     dst[len] = 0;
     return len;
 }

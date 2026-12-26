@@ -17,6 +17,12 @@ for flags in ((), ('-l',)):
         line = 'db 7 ;' + 'x' * (content - 6) + ending
         check('macro foo\n' + line + 'endmacro\nfoo\nfoo\n', b'\x07\x07', flags=flags)
         count += 1
+    # Skipped lines still count for diagnostics. A comment crossing a
+    # refill must stop at its own LF, even with no final LF on the code.
+    check('\n;comment\n;\r\n\tdb missing\n', error='line 4', flags=flags)
+    check('\n' * 16383 + ';comment\n\tdb 17', b'\x11', flags=flags)
+    check(';header\n\n\v\fdb 3\r\n;tail\0db 9', b'\x03', flags=flags)
+    count += 3
     # End on an exact block, then repeat with a partial line and embedded EOF.
     check(';\n'*8189 + 'db 42\n', b'*', flags=flags)
     check(';\n'*8191 + 'db 42\0db 9\n', b'*', flags=flags)

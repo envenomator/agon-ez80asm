@@ -54,8 +54,8 @@ void listInit(void) {
     sourceLength = 0;
 }
 
-void listStartLine(const char *line, unsigned int linenumber) {    
-    sourceLength = strlen(line);
+void listStartLine(const char *line, size_t length, unsigned int linenumber) {
+    sourceLength = length;
     while(sourceLength && ISSPACE(line[sourceLength - 1])) sourceLength--;
     memcpy(_listLine, line, sourceLength);
     _listAddress = address;
