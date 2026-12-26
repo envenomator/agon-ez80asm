@@ -10,6 +10,7 @@
 #include "instruction.h"
 #include "utils.h"
 #include "label.h"
+#include "hash.h"
 #include "listing.h"
 #include "macro.h"
 #include "io.h"
@@ -377,18 +378,22 @@ static bool parseSimpleCallTarget(char *text, uint8_t length) {
     if(length <= 3 || length > MAXNAMELENGTH || resolvingFixups) return false;
     // All register/condition names are shorter than four characters. Requiring
     // a plain identifier also excludes indirect, indexed and AF' syntax.
-    if(!(((uint8_t)(TOLOWER(*p) - 'a') <= 25) || *p == '_')) return false;
+    if(!(((uint8_t)((*p | 0x20) - 'a') <= 25) || *p == '_')) return false;
+    uint8_t hash = 0;
     while(*p) {
         uint8_t c = (uint8_t)*p++;
-        if(!((uint8_t)(TOLOWER(c) - 'a') <= 25 ||
+        hash = pearson[hash ^ c];
+        if(!((uint8_t)((c | 0x20) - 'a') <= 25 ||
              (uint8_t)(c - '0') <= 9 || c == '_')) return false;
     }
     if(p - text != length) return false;
     lastFixup = NULL;
     expressionUnknown = false;
-    value = str2numOrLabel(text, length);
+    // The only possible number among these identifiers is suffixed hex.
+    if((text[length - 1] | 0x20) == 'h') value = str2numOrLabel(text, length);
+    else err_str2num = true;
     if(err_str2num) {
-        symbol = findLabel(text, true);
+        symbol = lookupHashedLabel(text, hash, false, true);
         if(symbol && symbol->defined) value = symbol->address;
         else {
             if(symbol) lastFixup = captureSymbolFixup(symbol, text);

@@ -109,8 +109,8 @@ void initAnonymousLabelTable(void) {
     an_return.defined = true;
 }
 
-static label_t *lookupName(const char *key, bool local, bool create) {
-    label_t **bucket = hashBucket(hash256(key));
+label_t *lookupHashedLabel(const char *key, uint8_t hash, bool local, bool create) {
+    label_t **bucket = hashBucket(hash);
     label_t *node = *bucket;
     while(node) {
         if(node->name[0] == key[0] && strcmp(node->name, key) == 0) return node;
@@ -187,7 +187,7 @@ bool insertLocalLabel(const char *name, uint24_t labelAddress) {
 static label_t *findLocalLabel(const char *name, bool create) {
     char compound[MAXNAMELENGTH * 2 + 1];
     qualifyLocal(compound, name);
-    return lookupName(compound, true, create);
+    return lookupHashedLabel(compound, hash256(compound), true, create);
 }
 
 label_t *findLabel(const char *name, bool create) {
@@ -209,7 +209,7 @@ label_t *findLabel(const char *name, bool create) {
         }
         return findLocalLabel(name, create);
     }
-    else return lookupName(name, false, create);
+    else return lookupHashedLabel(name, hash256(name), false, create);
 }
 
 void advanceAnonymousLabel(void) {

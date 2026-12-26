@@ -11,6 +11,7 @@
 #include "utils.h"
 #include "str2num.h"
 #include "label.h"
+#include "hash.h"
 #include "instruction.h"
 #include "io.h"
 #include "assemble.h"
@@ -412,8 +413,11 @@ int32_t getExpressionValue(char *str, requiredResult_t requirement) {
     }
     if(*start == '\'' && start[1] && start[2] == '\'' && !start[3])
         return resolveNumber(start, 3, requirement);
+    // Hash the original spelling while finding the token boundary.
+    // Local names still need qualification and anonymous-label handling.
+    uint8_t hash = 0;
     end = start;
-    while(!ISEXPRESSIONEND(*end)) end++;
+    while(!ISEXPRESSIONEND(*end)) hash = pearson[hash ^ (uint8_t)*end++];
     if(*end) {
         tail = end;
         while(ISSPACE(*tail)) tail++;
@@ -423,10 +427,15 @@ int32_t getExpressionValue(char *str, requiredResult_t requirement) {
         return deferredExpression(str, requirement);
     terminator = *end;
     *end = 0;
-    value = str2numOrLabel(start, end - start);
-    if(!err_str2num) { *end = terminator; return value; }
+    // Decimal digits and the $, # and % prefixes are all at or below
+    // '9'. Only a hexadecimal suffix can make a letter-led token numeric.
+    if((uint8_t)*start <= '9' || (end[-1] | 0x20) == 'h') {
+        value = str2numOrLabel(start, end - start);
+        if(!err_str2num) { *end = terminator; return value; }
+    }
+    else err_str2num = true;
     bool forward = requirement == ALLOW_FORWARD && !resolvingFixups;
-    symbol = findLabel(start, forward);
+    symbol = *start == '@' ? findLabel(start, forward) : lookupHashedLabel(start, hash, false, forward);
     if(symbol && symbol->defined) {
         *end = terminator;
         return symbol->address;

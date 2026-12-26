@@ -35,4 +35,11 @@ check('one:\ndb @item,@item\n@item: equ 3\ntwo:\ndb @item\n@item: equ 4\ndb @ite
 # Numeric suffixes and numeric-looking names use the same expression path.
 check('dw FACEh,Finish,2b\nFinish: equ 5\n2b: equ 6\ndw Finish,2b,FACEh\n',
       bytes.fromhex('ce fa 05 00 06 00 05 00 06 00 ce fa'))
-print('6 additional symbol cases passed')
+# A letter-led CALL target may be a numeric literal or a case-sensitive
+# forward name. The hash excludes trailing spaces and expression operators.
+check('assume adl=1\ncall FACEh\ncall FISH\ncall Fish\nFISH: equ 42\nFish: equ 11\n',
+      bytes.fromhex('cd ce fa 00 cd 2a 00 00 cd 0b 00 00'))
+check('db Forward   ,Forward+1,Forward  ;tail\nForward: equ 7\n', bytes([7,8,7]))
+check('scope:\ndb @missing\n', error='@missing')
+check('call MissingTarget\n', error='MissingTarget')
+print('10 additional symbol cases passed')

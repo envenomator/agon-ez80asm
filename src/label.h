@@ -3,6 +3,8 @@
 
 #include "defines.h"
 
+// The key must already be qualified and hash must equal hash256(key).
+label_t *lookupHashedLabel(const char *key, uint8_t hash, bool local, bool create);
 // Set create only for named references that can be resolved later.
 label_t *findLabel(const char *name, bool create);
 void initGlobalLabelTable(void);

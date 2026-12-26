@@ -22,7 +22,8 @@ struct fixup {
     unsigned int line, macroline;
     uint8_t depth, kind, opcode;
     bool negative, attached;
-    char text[1];                 /* scope\0expression\0, allocated to fit */
+    // Trailing storage after this record holds scope and expression for
+    // compound fixups, or just the local spelling for simple fixups.
 };
 fixup_t *lastFixup;
 bool expressionUnknown, resolvingFixups;
@@ -74,7 +75,13 @@ static fixup_t *allocateFixup(size_t size) {
 }
 
 static fixup_t *capture(const char *expression, label_t *symbol) {
-    size_t size = sizeof(fixup_t) + (symbol ? 0 : strlen(currentcontentitem->labelscope)) + strlen(expression) + 1;
+    // A global symbol owns its exact spelling until resolution. Local
+    // names are qualified in the table, so keep their original spelling.
+    bool reuse = symbol && *expression != '@';
+    size_t scopeLength = symbol ? 0 : strlen(currentcontentitem->labelscope);
+    size_t size = sizeof(fixup_t) + 1;
+    if(!symbol) size += scopeLength + 1;
+    if(!reuse) size += strlen(expression);
     fixup_t *f = allocateFixup(size);
     if(!f) return NULL;
     memset(f, 0, sizeof(*f));
@@ -89,8 +96,13 @@ static fixup_t *capture(const char *expression, label_t *symbol) {
     f->line = currentcontentitem->currentlinenumber;
     f->macroline = macrolinenumber;
     f->depth = contentlevel;
-    if(!symbol) strcpy(f->text, currentcontentitem->labelscope);
-    strcpy(f->text + strlen(f->text) + 1, expression);
+    char *text = (char *)(f + 1);
+    if(!symbol) {
+        strcpy(text, currentcontentitem->labelscope);
+        text += scopeLength + 1;
+    }
+    if(reuse) *text = 0;
+    else strcpy(text, expression);
     if(last) last->next = f;
     else first = f;
     last = f;
@@ -121,7 +133,8 @@ static void restoreContext(const fixup_t *f) {
     currentcontentitem = &context;
     context.name = f->source;
     currentcontentitem->currentlinenumber = f->line;
-    strcpy(currentcontentitem->labelscope, f->text);
+    if(f->simple) currentcontentitem->labelscope[0] = 0;
+    else strcpy(currentcontentitem->labelscope, (const char *)(f + 1));
     currentExpandedMacro = f->macro;
     if(f->macro) f->macro->currentExpandID = f->expansion;
     macrolinenumber = f->macroline;
@@ -133,10 +146,10 @@ static void restoreContext(const fixup_t *f) {
 #if defined(__GNUC__)
 __attribute__((noinline))
 #endif
-static int32_t resolveExpression(fixup_t *f) {
+static int32_t resolveExpression(fixup_t *f, const char *source) {
     char expression[MACROLINEMAX + 1];
     restoreContext(f);
-    strcpy(expression, f->text + strlen(f->text) + 1);
+    strcpy(expression, source);
     return getExpressionValue(expression, REQUIRED_NOW);
 }
 
@@ -195,12 +208,12 @@ void resolveFixups(void) {
     resolvingFixups = true;
     relocate = false; // pc already contains the relocated logical address
     for(f = first; f && !errorcount; f = f->next) {
-        const char *expression;
+        const char *expression = (const char *)(f + 1);
         int32_t value;
         uint24_t offset, count;
         uint8_t width;
-        expression = f->text + strlen(f->text) + 1;
         if(f->simple) {
+            if(!*expression) expression = f->target.symbol->name;
             if(!f->target.symbol->defined) {
                 restoreContext(f);
                 error(message[ERROR_IDENTIFIER], "%s", expression);
@@ -208,7 +221,10 @@ void resolveFixups(void) {
             }
             value = f->target.symbol->address;
         }
-        else value = resolveExpression(f);
+        else {
+            expression += strlen(expression) + 1;
+            value = resolveExpression(f, expression);
+        }
         if(errorcount) break;
         if(f->negative) value = -(int24_t)value;
         if(!f->attached) continue;
