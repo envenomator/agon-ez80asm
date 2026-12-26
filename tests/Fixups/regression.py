@@ -196,4 +196,13 @@ check('org 0\nfillbyte 0x55\nds 3\nrl (hl)\nrrc a\nout (0xfe),a\nor (hl)\n',
       bytes.fromhex('55 55 55 cb 16 cb 0f d3 fe b6'))
 check('bit n,b\nres n,(hl)\nset n,(iy+1)\nn: equ 3\n',
       bytes.fromhex('cb 58 cb 9e fd cb 01 de'))
+# NOP, RRD and both macro names share a mnemonic hash bucket. Verify
+# full case-insensitive comparisons through the entire collision chain.
+check('macro agk\ndb 1\nendmacro\nmacro AyN\ndb 2\nendmacro\n'
+      'aYn\nnOp\nAGK\nRrD\n', bytes.fromhex('02 00 01 ed 67'))
+check('macro aGk\nnop\nendmacro\naZc\n', error='Invalid mnemonic')
+# Short names, a shared prefix, a suffix and a directive with digits.
+check('macro q\ndb 1\nendmacro\nmacro ldmore\ndb 2\nendmacro\n'
+      'Q\nLdMore\nLd.SiS hl,0x1234\nLdIr\n.Dw32 3\n',
+      bytes.fromhex('01 02 40 21 34 12 ed b0 03 00 00 00'))
 print(f'{checks} fixup cases passed')

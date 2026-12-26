@@ -91,7 +91,7 @@ macro_t *storeMacro(const char *name, char *buffer, uint8_t argcount, const char
     if(!tmp->originfilename) return NULL;
     tmp->originlinenumber = startlinenumber;
 
-    index = lowercaseHash256(name);
+    index = mnemonicHash256(name);
     try = instruction_table[index];
 
     // First item on index

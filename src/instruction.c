@@ -1175,7 +1175,7 @@ instruction_t *instruction_lookup(const char *name) {
     uint8_t index;
     instruction_t *try;
 
-    index = lowercaseHash256(name);
+    index = mnemonicHash256(name);
     try = (*hashBucket(index));
 
     while(true)
@@ -1194,7 +1194,7 @@ void initInstructionTable(void) {
     memset(instruction_table, 0, sizeof(instruction_table));
 
     for(n = 0; n < (sizeof(instructions) / sizeof(instruction_t)); n++) {
-      index = lowercaseHash256(instructions[n].name);
+      index = mnemonicHash256(instructions[n].name);
       try = (*hashBucket(index));
 
       // First item on index
