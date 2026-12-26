@@ -8,6 +8,7 @@
 #include "globals.h"
 #include "config.h"
 #include "defines.h"
+#include "str2num.h"
 
 bool err_str2num;
 
@@ -155,13 +156,6 @@ int32_t str2num(const char *string, uint8_t length) {
 bool isvalidNumber(const char *string) {
     str2num(string, strlen(string));
     return !err_str2num;
-}
-
-// Invalid digits set the high bit so a single test validates both nibbles.
-static uint8_t hexDigit(uint8_t c) {
-    if((uint8_t)(c - '0') <= 9) return c - '0';
-    c |= 0x20;
-    return (uint8_t)(c - 'a') <= 5 ? c - 'a' + 10 : 255;
 }
 
 // Symbol callers discard invalid results. Keep str2num's full error

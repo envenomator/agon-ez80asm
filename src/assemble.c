@@ -636,79 +636,101 @@ bool parse_asm_single_immediate(void) {
     return true;
 }
 
+// Accept only complete constants. The general parser handles expressions,
+// macros, numeric-looking labels, diagnostics and forward references.
+static bool dataConstant(streamtoken_t *token, char *p, uint8_t wordtype, int32_t *value) {
+    unsigned int n;
+    while(ISSPACE(*p)) p++;
+    char *start = p;
+    if(*p == '$' || *p == '#' || (p[0] && p[1] && TOLOWER(p[2]) == 'h')) {
+        bool prefix = *p == '$' || *p == '#';
+        if(prefix) p++;
+        uint8_t hi = hexDigit(*p);
+        if(hi > 15) return false;
+        uint8_t lo = hexDigit(p[1]);
+        if(lo > 15) return false;
+        n = (hi << 4) | lo;
+        p += prefix ? 2 : 3;
+    }
+    else if((uint8_t)(*p - '0') <= 9) {
+        n = *p++ - '0';
+        while((uint8_t)(*p - '0') <= 9) {
+            if(p - start == 4) return false;
+            n = n * 10 + (*p++ - '0');
+        }
+    }
+    else return false;
+    while(ISSPACE(*p)) p++;
+    if(*p && *p != ',' && *p != ';') return false;
+    // Keep the original token intact for truncation warnings and expressions.
+    if(wordtype == ASM_DB && n > 255) return false;
+    token->terminator = *p;
+    token->next = *p ? p + 1 : p;
+    *value = n;
+    lastFixup = NULL;
+    expressionUnknown = false;
+    return true;
+}
+
 // Emits list data for the DB/DW/DW24/DW32 etc directives
 void handle_asm_data(uint8_t wordtype) {
     int32_t value;
     streamtoken_t token;
-    bool expectarg = true;
-
     if(inConditionalSection == CONDITIONSTATE_FALSE) return;
-
     DEFINELABEL(address);
 
     while(currentline.next) {
-        if(getDefineValueToken(&token, currentline.next)) {
+        if(currentExpandedMacro || !dataConstant(&token, currentline.next, wordtype, &value)) {
+            if(!getDefineValueToken(&token, currentline.next)) break;
             if(currentExpandedMacro) {
                 macroExpandArg(macro_expansionbuffer, token.start, currentExpandedMacro);
                 token.start = macro_expansionbuffer;
             }
-
-            if((token.start[0] == '\"') && (wordtype != ASM_DB)) {
-                error(message[ERROR_STRING_NOTALLOWED],0);
-                return;
+            if(*token.start == '"') {
+                if(wordtype != ASM_DB) {
+                    error(message[ERROR_STRING_NOTALLOWED],0);
+                    return;
+                }
+                emit_quotedstring(token.start);
+                goto consumed;
             }
-
+            value = getExpressionValue(token.start, ALLOW_FORWARD);
             switch(wordtype) {
-                case ASM_DB:
-                    switch(token.start[0]) {
-                        case '\"':
-                            emit_quotedstring(token.start);
-                            break;
-                        default:
-                            value = getExpressionValue(token.start, ALLOW_FORWARD); // forward values are patched after assembly
-                            validateRange8bit(&value, token.start);
-                            if(lastFixup) attachFixup(lastFixup, 1, 1, 0);
-                            emit_8bit(value);
-                            break;
-                    }
-                    break;
-                case ASM_DW:
-                    value = getExpressionValue(token.start, ALLOW_FORWARD);
-                    validateRange16bit(&value, token.start);
-                    if(lastFixup) attachFixup(lastFixup, 2, 1, 0);
-                    emit_16bit(value);
-                    break;
-                case ASM_DW24:
-                    value = getExpressionValue(token.start, ALLOW_FORWARD);
-                    validateRange24bit(&value, token.start);
-                    if(lastFixup) attachFixup(lastFixup, 3, 1, 0);
-                    emit_24bit(value);
-                    break;
-                case ASM_DW32:
-                    value = getExpressionValue(token.start, ALLOW_FORWARD);
-                    if(lastFixup) attachFixup(lastFixup, 4, 1, 0);
-                    emit_32bit(value);
-                    break;
-                default:
-                    error(message[ERROR_INTERNAL],0);
-                    break;
+                case ASM_DB:   validateRange8bit(&value, token.start); break;
+                case ASM_DW:   validateRange16bit(&value, token.start); break;
+                case ASM_DW24: validateRange24bit(&value, token.start); break;
             }
-            expectarg = false;
         }
-        else {
-            expectarg = true;
-            break;
+        switch(wordtype) {
+            case ASM_DB:
+                if(lastFixup) attachFixup(lastFixup, 1, 1, 0);
+                emit_8bit(value);
+                break;
+            case ASM_DW:
+                if(lastFixup) attachFixup(lastFixup, 2, 1, 0);
+                emit_16bit(value);
+                break;
+            case ASM_DW24:
+                if(lastFixup) attachFixup(lastFixup, 3, 1, 0);
+                emit_24bit(value);
+                break;
+            case ASM_DW32:
+                if(lastFixup) attachFixup(lastFixup, 4, 1, 0);
+                emit_32bit(value);
+                break;
+            default:
+                error(message[ERROR_INTERNAL],0);
+                return;
         }
-        if(token.terminator == ',') {
-            currentline.next = token.next;
-            expectarg = true;
-        }
-        else {
-            if((token.terminator != 0) && (token.terminator != ';')) error(message[ERROR_LISTFORMAT],0);
+consumed:
+        if(token.terminator != ',') {
+            if(token.terminator && token.terminator != ';') error(message[ERROR_LISTFORMAT],0);
             currentline.next = NULL;
+            return;
         }
+        currentline.next = token.next;
     }
-    if(expectarg) error(message[ERROR_MISSINGARGUMENT],0);
+    error(message[ERROR_MISSINGARGUMENT],0);
 }
 
 void handle_asm_equ(void) {

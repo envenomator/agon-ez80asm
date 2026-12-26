@@ -13,4 +13,11 @@ int32_t str2hex(const char *string);
 bool    isvalidNumber(const char *string);
 extern bool err_str2num;
 
+// Invalid digits set the high bit so a single test validates both nibbles.
+static inline uint8_t hexDigit(uint8_t c) {
+    if((uint8_t)(c - '0') <= 9) return c - '0';
+    c |= 0x20;
+    return (uint8_t)(c - 'a') <= 5 ? c - 'a' + 10 : 255;
+}
+
 #endif // STR2NUM_H
