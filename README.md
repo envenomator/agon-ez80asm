@@ -1,11 +1,4 @@
-﻿> [!WARNING]
-> **This repository is no longer maintained here.**
-> 
-> Active development, new releases, and issue tracking have moved to **[envenomator/agon-ez80asm](https://github.com/envenomator/agon-ez80asm)**. Please update your bookmarks, remotes, and links accordingly.
-
----
-
-# agon-ez80asm
+﻿# agon-ez80asm
 ## Installation and requirements
 ### Latest version
 Download the latest [release](https://github.com/envenomator/agon-ez80asm/releases) and place the file 'ez80asm.bin' in the /bin/ folder of your microSD card. 
