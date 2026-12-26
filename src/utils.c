@@ -423,7 +423,7 @@ int32_t getExpressionValue(char *str, requiredResult_t requirement) {
         while(ISSPACE(*tail)) tail++;
         if(*tail) return deferredExpression(str, requirement);
     }
-    if(end == start || end - start > MAXNAMELENGTH || *start == '\'' || *start == '[')
+    if(end == start || (size_t)(end - start) > MAXNAMELENGTH || *start == '\'' || *start == '[')
         return deferredExpression(str, requirement);
     terminator = *end;
     *end = 0;
@@ -672,7 +672,7 @@ char *extendContentLine(contentitem_t *ci) {
         char *fresh = ci->readptr + carry;
         char *lf = memchr(fresh, '\n', ci->end - fresh);
         if(lf) {
-            if(lf - ci->readptr > LINEMAX) break;
+            if((size_t)(lf - ci->readptr) > LINEMAX) break;
             return lf + 1;
         }
     }

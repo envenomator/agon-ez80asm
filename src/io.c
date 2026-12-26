@@ -160,7 +160,7 @@ static bool literalPath(const char *name) {
     const char *p;
     for(p = name; *p; ++p) {
         char c = *p;
-        if(p-name >= LINEMAX) return false;
+        if((size_t)(p - name) >= LINEMAX) return false;
         if((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
            (c >= '0' && c <= '9') || c == '.' || c == '/' ||
            c == '_' || c == '-') continue;

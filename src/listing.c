@@ -205,19 +205,19 @@ static bool patchLine(char *p, char *end, uint24_t *offset) {
     bool changed = false;
     if(p < end && *p == '\r') p++; // header ends with LF CR
     // Header and macro comments have no hex byte followed by a space here.
-    if(end - p < 10 || p[6] != ' ' || p[7] == ' ' || p[9] != ' ') return false;
+    if((size_t)(end - p) < 10 || p[6] != ' ' || p[7] == ' ' || p[9] != ' ') return false;
     p += 7;
     // Source rows pad unused columns with spaces. Continuations may
     // end immediately after the last byte, so check the row length first.
     uint24_t pos = *offset;
 #if LISTING_OBJECTS_PER_LINE == 4
-    if(end - p >= 12 && p[9] != ' ') *offset += 4;
-    else if(end - p >= 9 && p[6] != ' ') *offset += 3;
-    else if(end - p >= 6 && p[3] != ' ') *offset += 2;
+    if((size_t)(end - p) >= 12 && p[9] != ' ') *offset += 4;
+    else if((size_t)(end - p) >= 9 && p[6] != ' ') *offset += 3;
+    else if((size_t)(end - p) >= 6 && p[3] != ' ') *offset += 2;
     else (*offset)++;
 #else
     char *column = p;
-    for(unsigned int i = 0; i < LISTING_OBJECTS_PER_LINE && end - column >= 3; i++, column += 3) {
+    for(unsigned int i = 0; i < LISTING_OBJECTS_PER_LINE && (size_t)(end - column) >= 3; i++, column += 3) {
         if(column[0] == ' ' || column[2] != ' ') break;
         (*offset)++;
     }
