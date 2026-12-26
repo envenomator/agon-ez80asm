@@ -481,6 +481,19 @@ void emit_8bit(uint8_t value) {
     address++;
 }
 
+void emit_fixed_pair(uint8_t prefix, uint8_t opcode) {
+#if OUTPUT_BUFFERSIZE >= 2
+    if(!listing && !remaining_dsspaces && windowUsed <= OUTPUT_BUFFERSIZE - 2) {
+        outputBuffer[windowUsed] = prefix;
+        outputBuffer[windowUsed + 1] = opcode;
+        ioCommitInstruction(2);
+        return;
+    }
+#endif
+    emit_8bit(prefix);
+    emit_8bit(opcode);
+}
+
 void emit_16bit(uint24_t value) {
     emit_8bit(value&0xFF);
     emit_8bit((value>>8)&0xFF);

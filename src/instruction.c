@@ -247,16 +247,17 @@ void emit_instruction(const operandlist_t *list) {
     
     uint8_t fixkindA = 1, fixkindB = 1;
 
-    // A single unprefixed opcode needs no cursor reservation or fixup position.
-    // emit_8bit also handles listing, deferred padding and output boundaries.
-    if(!((list->conditionsA | list->conditionsB) & IMM) && !list->prefix &&
+    // Register-only and operandless encodings can emit a fixed prefix
+    // and opcode directly. Dynamic index prefixes still use the full path.
+    if(!((list->conditionsA | list->conditionsB) & IMM) &&
        !(list->flags & (F_DDFDOK | F_DISPA | F_DISPB)) &&
        !currentline.suffixpresent) {
         output.opcode = list->opcode;
         if((!list->transformA || registerTransform(&operand1, list->transformA)) &&
            (!list->transformB || registerTransform(&operand2, list->transformB))) {
             DEFINELABEL(address);
-            emit_8bit(output.opcode);
+            if(list->prefix) emit_fixed_pair(list->prefix, output.opcode);
+            else emit_8bit(output.opcode);
             return;
         }
     }
@@ -305,11 +306,12 @@ void emit_instruction(const operandlist_t *list) {
         unsigned char *start = ioReserveInstruction();
         if(start) {
             unsigned char *cursor = start;
-            uint24_t base = ioOutputPosition();
+// The output position stays fixed until commit. Fetch it only for fixups.
+#define FIXUP_POSITION() (ioOutputPosition() + (cursor - start))
 #define PUT(value) (*cursor++ = (uint8_t)(value))
 #define PUT_IMMEDIATE(op) do { \
     uint8_t width = output.suffix ? get_immediate_size(output.suffix) : (adlmode ? 3 : 2); \
-    if((op).fixup) attachFixupAt((op).fixup, width, 1, 0, base + (cursor - start)); \
+    if((op).fixup) attachFixupAt((op).fixup, width, 1, 0, FIXUP_POSITION()); \
     PUT((op).immediate); \
     PUT((uint32_t)(op).immediate >> 8); \
     if(width == 2) validateRange16bit(&(op).immediate, (op).immediate_name); \
@@ -329,33 +331,33 @@ void emit_instruction(const operandlist_t *list) {
 
             // opcode in normal position
             if(!ddbeforeopcode) {
-                if(operand1.fixup) attachOpcodeFixups(list, base + (cursor - start));
+                if(operand1.fixup) attachOpcodeFixups(list, FIXUP_POSITION());
                 PUT(output.opcode);
             }
 
             // output displacement
             if(list->flags & F_DISPA) {
-                if(operand1.fixup) attachFixupAt(operand1.fixup, FIX_DISP, 1, 0, base + (cursor - start));
+                if(operand1.fixup) attachFixupAt(operand1.fixup, FIX_DISP, 1, 0, FIXUP_POSITION());
                 PUT(operand1.displacement);
             }
             if(list->flags & F_DISPB) {
-                if(operand2.fixup) attachFixupAt(operand2.fixup, FIX_DISP, 1, 0, base + (cursor - start));
+                if(operand2.fixup) attachFixupAt(operand2.fixup, FIX_DISP, 1, 0, FIXUP_POSITION());
                 PUT(operand2.displacement);
             }
 
             // output n
             if((operand1.immediate_provided) && (list->conditionsA & IMM_N)) {
-                if(operand1.fixup) attachFixupAt(operand1.fixup, fixkindA, 1, 0, base + (cursor - start));
+                if(operand1.fixup) attachFixupAt(operand1.fixup, fixkindA, 1, 0, FIXUP_POSITION());
                 PUT(operand1.immediate);
             }
             if((operand2.immediate_provided) && (list->conditionsB & IMM_N)) {
-                if(operand2.fixup) attachFixupAt(operand2.fixup, fixkindB, 1, 0, base + (cursor - start));
+                if(operand2.fixup) attachFixupAt(operand2.fixup, fixkindB, 1, 0, FIXUP_POSITION());
                 PUT(operand2.immediate);
             }
 
             // opcode in DDCBdd/DFCBdd position
             if(ddbeforeopcode) {
-                if(operand1.fixup) attachOpcodeFixups(list, base + (cursor - start));
+                if(operand1.fixup) attachOpcodeFixups(list, FIXUP_POSITION());
                 PUT(output.opcode);
             }
 
@@ -363,6 +365,7 @@ void emit_instruction(const operandlist_t *list) {
             if(list->conditionsA & IMM_MMN) PUT_IMMEDIATE(operand1);
             if(list->conditionsB & IMM_MMN) PUT_IMMEDIATE(operand2);
             ioCommitInstruction(cursor - start);
+#undef FIXUP_POSITION
 #undef PUT_IMMEDIATE
 #undef PUT
             return;
@@ -461,9 +464,9 @@ operandlist_t operands_and[] = {
    { RS_IXY,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPA|F_DDFDOK|S_ANY,BIT_Z80,0x00,0xA6},
 };
 operandlist_t operands_bit[] = {
+   {RS_NONE,         IMM|IMM_BIT,   RS_R,               NOREQ,     TRANSFORM_Y,   TRANSFORM_Z,                F_NONE,BIT_Z80,0xCB,0x40},
    {RS_NONE,         IMM|IMM_BIT,   R_HL,            INDIRECT,     TRANSFORM_Y,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xCB,0x46},
    {RS_NONE,         IMM|IMM_BIT, RS_IXY,            INDIRECT,     TRANSFORM_Y,TRANSFORM_NONE,F_DISPB|F_DDFDOK|S_ANY,BIT_Z80,0xCB,0x46},
-   {RS_NONE,         IMM|IMM_BIT,   RS_R,               NOREQ,     TRANSFORM_Y,   TRANSFORM_Z,                F_NONE,BIT_Z80,0xCB,0x40},
 };
 operandlist_t operands_call[] = {
    {RS_NONE,         IMM|IMM_MMN,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0xCD},
@@ -606,9 +609,9 @@ operandlist_t operands_inirx[]= {
 };
 operandlist_t operands_jp[] = {
    {RS_NONE,                  CC,RS_NONE,         IMM|IMM_MMN,    TRANSFORM_CC,TRANSFORM_NONE,       F_CCOK|S_SISLIL,BIT_Z80,0x00,0xC2},
+   {RS_NONE,         IMM|IMM_MMN,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,              S_SISLIL,BIT_Z80,0x00,0xC3},
    {   R_HL,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0xE9},
    { RS_IXY,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,     F_DDFDOK|S_SISLIL,BIT_Z80,0x00,0xE9},
-   {RS_NONE,         IMM|IMM_MMN,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,              S_SISLIL,BIT_Z80,0x00,0xC3},
 };
 operandlist_t operands_jr[]= {
    {RS_NONE,                 CCA,RS_NONE,           IMM|IMM_N,    TRANSFORM_CC, TRANSFORM_REL,                F_CCOK,BIT_Z80,0x00,0x20},
@@ -708,14 +711,14 @@ operandlist_t operands_or[] = {
 // optimized set
    {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0xB0},
    {RS_NONE,           IMM|IMM_N,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0xF6},
+   {   R_HL,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0xB6},
 // end optimized set
    {    R_A,               NOREQ,   R_HL,            INDIRECT,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0xB6},
    {    R_A,               NOREQ,  RS_IR,               NOREQ,  TRANSFORM_NONE, TRANSFORM_IR0,              F_DDFDOK,BIT_U80|BIT_EZ80,0x00,0xB4},
    {    R_A,               NOREQ, RS_IXY,            INDIRECT,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPB|F_DDFDOK|S_ANY,BIT_Z80,0x00,0xB6},
    {    R_A,               NOREQ,RS_NONE,           IMM|IMM_N,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0xF6},
    {    R_A,               NOREQ,   RS_R,               NOREQ,  TRANSFORM_NONE,   TRANSFORM_Z,                F_NONE,BIT_Z80,0x00,0xB0},
-// same set, without A register
-   {   R_HL,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0xB6},
+// Remaining forms without A register
    {  RS_IR,               NOREQ,RS_NONE,               NOREQ,   TRANSFORM_IR0,TRANSFORM_NONE,              F_DDFDOK,BIT_U80|BIT_EZ80,0x00,0xB4},
    { RS_IXY,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPA|F_DDFDOK|S_ANY,BIT_Z80,0x00,0xB6},
 };
@@ -750,10 +753,10 @@ operandlist_t operands_otirx[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_EZ80,0xED,0xC3},
 };
 operandlist_t operands_out[] = {
+   {RS_NONE,  INDIRECT|IMM|IMM_N,    R_A,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0xD3},
    {   R_BC,            INDIRECT,   RS_R,               NOREQ,  TRANSFORM_NONE,   TRANSFORM_Y,                F_NONE,BIT_Z80,0xED,0x41},
    {    R_C,            INDIRECT,RS_NONE,                 IMM,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_U80,0xED,0x71},
    {    R_C,            INDIRECT,   RS_R,               NOREQ,  TRANSFORM_NONE,   TRANSFORM_Y,                F_NONE,BIT_Z80,0xED,0x41},
-   {RS_NONE,  INDIRECT|IMM|IMM_N,    R_A,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0xD3},
 };
 operandlist_t operands_out0[] = {
    {RS_NONE,  INDIRECT|IMM|IMM_N,   RS_R,               NOREQ,  TRANSFORM_NONE,   TRANSFORM_Y,                F_NONE,BIT_Z180|BIT_EZ80,0xED,0x01},
@@ -785,9 +788,9 @@ operandlist_t operands_push[] = {
    { RS_IXY,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,        F_DDFDOK|S_ANY,BIT_Z80,0x00,0xE5},
 };
 operandlist_t operands_res[] = {
+   {RS_NONE,         IMM|IMM_BIT,   RS_R,               NOREQ,   TRANSFORM_BIT,   TRANSFORM_Z,                F_NONE,BIT_Z80,0xCB,0x80},
    {RS_NONE,         IMM|IMM_BIT,   R_HL,            INDIRECT,     TRANSFORM_Y,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xCB,0x86},
    {RS_NONE,         IMM|IMM_BIT, RS_IXY,            INDIRECT,     TRANSFORM_Y,TRANSFORM_NONE,F_DISPB|F_DDFDOK|S_ANY,BIT_Z80,0xCB,0x86},
-   {RS_NONE,         IMM|IMM_BIT,   RS_R,               NOREQ,   TRANSFORM_BIT,   TRANSFORM_Z,                F_NONE,BIT_Z80,0xCB,0x80},
 };
 // res0 - res7 are only used for 3-operand undocumented Z80 instructions
 operandlist_t operands_res0[] = {
@@ -825,19 +828,19 @@ operandlist_t operands_retn[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,              S_LILLIS,BIT_Z80,0xED,0x45},
 };
 operandlist_t operands_rl[] = {
+   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x10},
    {   R_HL,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xCB,0x16},
    { RS_IXY,            INDIRECT,   RS_R,               NOREQ,     TRANSFORM_Z,   TRANSFORM_Z,F_DISPA|F_DDFDOK|S_ANY,BIT_U80,0xCB,0x10},
    { RS_IXY,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPA|F_DDFDOK|S_ANY,BIT_Z80,0xCB,0x16},
-   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x10},
 };
 operandlist_t operands_rla[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0x17},
 };
 operandlist_t operands_rlc[] = {
+   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x00},
    {   R_HL,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xCB,0x06},
    { RS_IXY,            INDIRECT,   RS_R,               NOREQ,     TRANSFORM_Z,   TRANSFORM_Z,F_DISPA|F_DDFDOK|S_ANY,BIT_U80,0xCB,0x00},
    { RS_IXY,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPA|F_DDFDOK|S_ANY,BIT_Z80,0xCB,0x06},
-   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x00},
 };
 operandlist_t operands_rlca[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0x07},
@@ -846,19 +849,19 @@ operandlist_t operands_rld[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xED,0x6F},
 };
 operandlist_t operands_rr[] = {
+   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x18},
    {   R_HL,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xCB,0x1E},
    { RS_IXY,            INDIRECT,   RS_R,               NOREQ,     TRANSFORM_Z,   TRANSFORM_Z,F_DISPA|F_DDFDOK|S_ANY,BIT_U80,0xCB,0x18},
    { RS_IXY,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPA|F_DDFDOK|S_ANY,BIT_Z80,0xCB,0x1E},
-   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x18},
 };
 operandlist_t operands_rra[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0x1F},
 };
 operandlist_t operands_rrc[] = {
+   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x08},
    {   R_HL,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xCB,0x0E},
    { RS_IXY,            INDIRECT,   RS_R,               NOREQ,     TRANSFORM_Z,   TRANSFORM_Z,F_DISPA|F_DDFDOK|S_ANY,BIT_U80,0xCB,0x08},
    { RS_IXY,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPA|F_DDFDOK|S_ANY,BIT_Z80,0xCB,0x0E},
-   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x08},
 };
 operandlist_t operands_rrca[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0x0F},
@@ -893,9 +896,9 @@ operandlist_t operands_scf[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0x37},
 };
 operandlist_t operands_set[] = {
+   {RS_NONE,         IMM|IMM_BIT,   RS_R,               NOREQ,   TRANSFORM_BIT,   TRANSFORM_Z,                F_NONE,BIT_Z80,0xCB,0xC0},
    {RS_NONE,         IMM|IMM_BIT,   R_HL,            INDIRECT,     TRANSFORM_Y,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xCB,0xC6},
    {RS_NONE,         IMM|IMM_BIT, RS_IXY,            INDIRECT,     TRANSFORM_Y,TRANSFORM_NONE,F_DISPB|F_DDFDOK|S_ANY,BIT_Z80,0xCB,0xC6},
-   {RS_NONE,         IMM|IMM_BIT,   RS_R,               NOREQ,   TRANSFORM_BIT,   TRANSFORM_Z,                F_NONE,BIT_Z80,0xCB,0xC0},
 };
 // set0 - set7 are only used for 3-operand undocumented Z80 instructions
 operandlist_t operands_set0[] = {
@@ -923,10 +926,10 @@ operandlist_t operands_set7[] = {
    { RS_IXY,            INDIRECT,   RS_R,               NOREQ,     TRANSFORM_Z,   TRANSFORM_Z,      F_DISPA|F_DDFDOK,BIT_U80,0xCB,0xF8},
 };
 operandlist_t operands_sla[] = {
+   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x20},
    {   R_HL,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xCB,0x26},
    { RS_IXY,            INDIRECT,   RS_R,               NOREQ,     TRANSFORM_Z,   TRANSFORM_Z,F_DISPA|F_DDFDOK|S_ANY,BIT_U80,0xCB,0x20},
    { RS_IXY,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPA|F_DDFDOK|S_ANY,BIT_Z80,0xCB,0x26},
-   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x20},
 };
 operandlist_t operands_sll[] = {
    {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_U80,0xCB,0x30},
@@ -938,16 +941,16 @@ operandlist_t operands_slp[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z180|BIT_EZ80,0xED,0x76},
 };
 operandlist_t operands_sra[] = {
+   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x28},
    {   R_HL,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xCB,0x2E},
    { RS_IXY,            INDIRECT,   RS_R,               NOREQ,     TRANSFORM_Z,   TRANSFORM_Z,F_DISPA|F_DDFDOK|S_ANY,BIT_U80,0xCB,0x28},
    { RS_IXY,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPA|F_DDFDOK|S_ANY,BIT_Z80,0xCB,0x2E},
-   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x28},
 };
 operandlist_t operands_srl[] = {
+   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x38},
    {   R_HL,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xCB,0x3E},
    { RS_IXY,            INDIRECT,   RS_R,               NOREQ,     TRANSFORM_Z,   TRANSFORM_Z,F_DISPA|F_DDFDOK|S_ANY,BIT_U80,0xCB,0x38},
    { RS_IXY,            INDIRECT,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPA|F_DDFDOK|S_ANY,BIT_Z80,0xCB,0x3E},
-   {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0xCB,0x38},
 };
 operandlist_t operands_stmix[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_EZ80,0xED,0x7D},

@@ -33,6 +33,7 @@ void io_outputfill(unsigned char c, uint24_t count); // buffered write of a run 
 int  ioPuts(uint8_t fh, const char *s);                  // buffered write of a string / fallback
 void ioFlushDSSpaces(void);
 void emit_8bit(uint8_t value);
+void emit_fixed_pair(uint8_t prefix, uint8_t opcode);
 void emit_16bit(uint24_t value);
 void emit_24bit(uint24_t value);
 void emit_32bit(uint32_t value);

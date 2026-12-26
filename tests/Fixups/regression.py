@@ -187,4 +187,13 @@ check('org 0\ndb finish-start,finish - 1,0x10 + start\n'
 check('db 2+3*4,2+[3*4],9+-2,0x10 - -2\n', bytes([20, 14, 7, 18]))
 check('db 0x10 + missing\n', error='identifier')
 check('ds missing-1\nmissing: equ 3\n', error='identifier')
+# A fixed prefix can straddle the seven-byte test window. Check deferred
+# padding and a forward reference immediately after the two-byte opcodes.
+check('org 0\ndb 1,2,3,4,5,6\nrlc d\nldir\nneg\nmlt de\n'
+      'jp target\ntarget: srl c\n',
+      bytes.fromhex('01 02 03 04 05 06 cb 02 ed b0 ed 44 ed 5c c3 12 00 00 cb 39'))
+check('org 0\nfillbyte 0x55\nds 3\nrl (hl)\nrrc a\nout (0xfe),a\nor (hl)\n',
+      bytes.fromhex('55 55 55 cb 16 cb 0f d3 fe b6'))
+check('bit n,b\nres n,(hl)\nset n,(iy+1)\nn: equ 3\n',
+      bytes.fromhex('cb 58 cb 9e fd cb 01 de'))
 print(f'{checks} fixup cases passed')
