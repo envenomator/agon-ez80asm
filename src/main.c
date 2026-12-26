@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <time.h>
+#if defined(AGONDEV) && defined(EZ80ASM_BENCHMARK)
+#include <ez80f92.h>
+#endif
 #include "config.h"
 #include "defines.h"
 #include "console.h"
@@ -212,7 +215,13 @@ int main(int argc, char *argv[]) {
     
     // Assemble input to output
     begin = clock();
+#if defined(AGONDEV) && defined(EZ80ASM_BENCHMARK)
+    IO(0x40) = 0; // Emulator cycle counter, never enabled in release builds.
+#endif
     assemble(inputfilename);
+#if defined(AGONDEV) && defined(EZ80ASM_BENCHMARK)
+    IO(0x41) = 0;
+#endif
     end = clock();
 
     ioClose();

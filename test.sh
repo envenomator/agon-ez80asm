@@ -1,4 +1,9 @@
 #!/bin/bash
+if [ "$1" = "--cycles" ]; then
+    shift
+    exec python3 tests/cycles.py "$@"
+fi
+
 export ASMBIN=../../bin/ez80asm
 NOCOLOR='\033[0m'
 RED='\033[0;31m'
@@ -53,4 +58,8 @@ if [ -f "bin/ez80asm" ]; then
 else
     echo "Please run make first"
     exit 1
+fi
+
+if [ "${AGON_CYCLES:-0}" = "1" ]; then
+    exec python3 tests/cycles.py "$@"
 fi

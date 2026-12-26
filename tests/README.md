@@ -10,6 +10,48 @@ Build `bin/ez80asm`, then run from the repository root:
 Each category keeps its own readable `test.sh` and assembly fixtures in `tests/`.
 Only `.s` files are selected; include files should retain another extension.
 
+## Agon emulator cycle benchmarks
+
+The host suite works without the emulator. To measure BBC BASIC and Rokky,
+put AgonDev (including `agondev-config`) on PATH and use a Fab Agon Emulator
+distribution with the CLI cycle counter, firmware and
+`sdcard/mos/emulator_exit_success.bin`. Set the executable path if
+`agon-cli-emulator` is not on PATH.
+
+```sh
+export AGON_EMULATOR=/path/to/agon-cli-emulator
+./test.sh --cycles                         # standalone, no host build needed
+./test.sh --cycles -l                      # listing generation
+./test.sh --cycles --both --csv before.csv # both modes, before a change
+./test.sh --cycles --both --baseline before.csv --csv after.csv
+```
+
+To run the benchmark after the host suite passes, build the host assembler
+and use `AGON_CYCLES=1 ./test.sh` or `AGON_CYCLES=1 ./test.sh -l`.
+Use the standalone form for additional benchmark options.
+
+The runner builds a temporary Agon executable with markers around
+`assemble()` and boots a fresh temporary SD card per sample. It uses
+unthrottled emulation and guest CPU cycles, not wall time. Startup, final
+reporting and file closure after assembly are outside the measured interval.
+Normal builds have no markers. Do not deploy the instrumented build to hardware.
+
+Each run must finish within 90 seconds, report one cycle count and match the
+checked-in `.expect` binary. Listing hashes must agree across runs and with
+the supplied baseline. The CSV records each sample and the median, minimum
+and maximum per program and mode. Positive change means more cycles (slower).
+Keep the emulator, MOS, compiler and fixtures fixed for comparisons.
+
+By default the runner reports timing changes without failing on them.
+For a performance gate, choose a tolerance above observed run-to-run noise.
+
+```sh
+./test.sh --cycles --both --baseline before.csv --runs 5 --max-regression 0.5
+```
+
+This fails if any median increases by more than 0.5%. Use an odd number of
+runs (default 3). See `./test.sh --cycles --help` for all options.
+
 ## Positive cases
 
 Add `name.s` and `name.expect`. The latter contains the expected raw output bytes.
