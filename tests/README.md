@@ -31,6 +31,15 @@ Use `./test.sh --cycles --program synth` to isolate the synthetic benchmark.
 For a CSV saved before synth was added, select the two original programs
 with `--program bbc --program rok` or record a new three-program baseline.
 
+Use `./test.sh --cycles --program p2` for the optional 256 KiB output test
+from [ZAP’s hardware kit](https://github.com/avalonbits/zap/blob/3330e582ea7772ca19754d62613734d3f6df869a/test/hwkit.sh#L140-L157).
+The runner recreates `p2-256k.s` with CRLF endings and checks all 262,145
+bytes independently. Each of 64 BLKB directives writes 4,096 copies of
+0x5A. The final RET (0xC9) starts the fifth 64 KiB output window.
+The 1 MiB variant repeats the same block four times as often.
+Use the default no-listing mode to match the published workload.
+The emulator does not model physical SD-card write times.
+
 To run the benchmark after the host suite passes, build the host assembler
 and use `AGON_CYCLES=1 ./test.sh` or `AGON_CYCLES=1 ./test.sh -l`.
 Use the standalone form for additional benchmark options.
@@ -42,7 +51,7 @@ reporting and file closure after assembly are outside the measured interval.
 Normal builds have no markers. Do not deploy the instrumented build to hardware.
 
 Each run must finish within 90 seconds, report one cycle count and match the
-checked-in `.expect` binary. Listing hashes must agree across runs and with
+checked-in `.expect` binary or the generated p2 reference. Listing hashes must agree across runs and with
 the supplied baseline. The CSV records each sample and the median, minimum
 and maximum per program and mode. Positive change means more cycles (slower).
 Keep the emulator, MOS, compiler and fixtures fixed for comparisons.
