@@ -1,0 +1,2 @@
+tests/synth.s text eol=lf
+tests/synth.expect binary

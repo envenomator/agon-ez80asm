@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROGRAMS = {
     "bbc": ("Z_PRG_Agon-bbc-basic-v", "bbcbasicvez"),
     "rok": ("Z_PRG_Agon-Rokky", "rokky"),
+    "synth": ("Z_PRG_ZAP-synth", "synth"),
 }
 FIELDS = ("program", "mode", "median_cycles", "min_cycles", "max_cycles",
           "samples", "listing_sha256")
@@ -87,6 +88,8 @@ def main():
     parser.add_argument("--emulator", default=os.environ.get("AGON_EMULATOR", "agon-cli-emulator"))
     parser.add_argument("--runs", type=int, default=3, help="odd samples per case (default 3)")
     parser.add_argument("--timeout", type=int, default=90, help="seconds per emulator run")
+    parser.add_argument("--program", choices=PROGRAMS, action="append",
+                        help="select one program (repeatable, default all)")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("-l", "--listing", action="store_true")
     modes.add_argument("--both", action="store_true", help="with and without listings")
@@ -115,7 +118,8 @@ def main():
         print("Program       Mode        Median cycles       Min .. Max       Change")
         for listing in ([False, True] if args.both else [args.listing]):
             mode = "listing" if listing else "normal"
-            for program, (_, name) in PROGRAMS.items():
+            for program in dict.fromkeys(args.program or PROGRAMS):
+                name = PROGRAMS[program][1]
                 previous = None
                 samples = []
                 for _ in range(args.runs):

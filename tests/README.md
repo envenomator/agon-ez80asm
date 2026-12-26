@@ -12,7 +12,8 @@ Only `.s` files are selected; include files should retain another extension.
 
 ## Agon emulator cycle benchmarks
 
-The host suite works without the emulator. To measure BBC BASIC and Rokky,
+The host suite works without the emulator. To measure BBC BASIC, Rokky and
+[ZAP’s synthetic instruction workload](Z_PRG_ZAP-synth/README.md),
 put AgonDev (including `agondev-config`) on PATH and use a Fab Agon Emulator
 distribution with the CLI cycle counter, firmware and
 `sdcard/mos/emulator_exit_success.bin`. Set the executable path if
@@ -25,6 +26,10 @@ export AGON_EMULATOR=/path/to/agon-cli-emulator
 ./test.sh --cycles --both --csv before.csv # both modes, before a change
 ./test.sh --cycles --both --baseline before.csv --csv after.csv
 ```
+
+Use `./test.sh --cycles --program synth` to isolate the synthetic benchmark.
+For a CSV saved before synth was added, select the two original programs
+with `--program bbc --program rok` or record a new three-program baseline.
 
 To run the benchmark after the host suite passes, build the host assembler
 and use `AGON_CYCLES=1 ./test.sh` or `AGON_CYCLES=1 ./test.sh -l`.
