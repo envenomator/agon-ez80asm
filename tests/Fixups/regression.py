@@ -111,4 +111,13 @@ check('include "a.s"\ninclude "b.s"\n', bytes([3, 4]),
 check('org 0\ndb 0\nds 3\nld.lil ix,target\nbit bitno,(iy+disp)\ntarget: nop\n'
       'bitno: equ 5\ndisp: equ 2\n',
       bytes.fromhex('00 ff ff ff 5b dd 21 0e 00 00 fd cb 02 6e 00'))
+# No operand state (fixup, suffix, index or displacement) may survive
+# directives, a label-only line, comments and instructions of different arity.
+check('org 0\nld.lil ix,target\n; comment\n\nvalue: equ 7\n'
+      'db value\ntarget:\nnop\nld a,(iy+2)\ninc a\nret\n',
+      bytes.fromhex('5b dd 21 07 00 00 07 00 fd 7e 02 3c c9'))
+# Mnemonic scanning must preserve dots in labels, split suffixes only on
+# instructions and leave separators inside directive strings and literals.
+check('  ; ignored\n\torg 0\n\tentry.name: ld.lil hl,entry.name ; comment\n'
+      '  .db "a,;=",\';\'\n', bytes.fromhex('5b 21 00 00 00') + b'a,;=;')
 print(f'{checks} fixup cases passed')

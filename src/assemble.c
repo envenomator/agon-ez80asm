@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -28,24 +29,6 @@
 
 // linebuffer for replacement arguments during macro expansion
 char macro_expansionbuffer[MACROLINEMAX + 1];
-
-// Parse a command-token string to currentline.mnemonic & currentline.suffix
-void parse_command(char *src) {
-    currentline.mnemonic = src;
-
-    while(*src && (*src != '.')) src++;
-    if(*src) {
-        // suffix start found
-        *src = 0; // terminate mnemonic
-        currentline.suffixpresent = true;
-        currentline.suffix = src + 1;
-        return;
-    }
-    // no suffix found
-    currentline.suffixpresent = false;
-    currentline.suffix = NULL;
-    return;
-}
 
 // parses the given string to the operand, or throws errors along the way
 // will destruct parts of the original string during the process
@@ -420,35 +403,109 @@ static bool parseSimpleCallTarget(char *text, uint8_t length) {
     return true;
 }
 
-// FSM to parse each line into separate components, store in gbl currentline variable
-void parseLine(char *src) {
+// Keep the token local to the parser. Inlining lets the compiler omit unused
+// fields and avoids setting up a call frame for each operand.
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((always_inline))
+#endif
+static inline uint8_t getOperandToken(streamtoken_t *token, char *src) {
+    uint8_t length = 0;
+
+    // skip leading space
+    while(ISSPACE(*src)) src++;
+    if(*src == 0) {
+        memset(token, 0, sizeof(streamtoken_t));
+        return 0;
+    }
+    token->start = src;
+
+    // Scan ordinary text without carrying quote state through every character.
+    // Preserve the existing rule: a doubled closing quote is consumed too.
+    for(;;) {
+        char c = *src;
+        if(c == 0 || c == ',' || c == ';') break;
+        src++;
+        length++;
+        if(c != '\'') continue;
+        while(*src && *src != '\'') {
+            src++;
+            length++;
+        }
+        if(*src) {
+            src++;
+            length++;
+            if(*src == '\'') {
+                src++;
+                length++;
+            }
+        }
+    }
+
+    token->terminator = *src;
+    if(*src) token->next = src+1;
+    else token->next = src;
+
+    if(length) {
+        *src-- = 0;
+        while(ISSPACE(*src)) {
+            *src-- = 0;
+            if(length-- == 0) break;
+        }
+    }
+    return length;
+}
+
+static inline void resetOperand(operand_t *operand) {
+    // Clear the metadata and only the first byte of the name.
+    memset(operand, 0, offsetof(operand_t, immediate_name) + 1);
+}
+
+// The caller has skipped indentation, after preserving the original listing.
+static void parseLine(char *src) {
     uint8_t oplength = 0;
     bool asmcmd = false;
     uint8_t argcount = 0;
     streamtoken_t streamtoken;
     bool unknown3rdoperand = true;
 
-    // default current line items
     memset(&currentline, 0, sizeof(currentline));
-    memset(&operand1, 0, (sizeof(operand_t) - sizeof(operand1.immediate_name) + 1));
-    memset(&operand2, 0, (sizeof(operand_t) - sizeof(operand2.immediate_name) + 1));
 
-    if(!getMnemonicToken(&streamtoken, src)) goto comment;
-    while(streamtoken.terminator == ':') {
-        currentline.label = streamtoken.start;
-        advanceAnonymousLabel();
-        if(!getMnemonicToken(&streamtoken, streamtoken.next)) goto comment;
-        if(streamtoken.terminator == ':') {
-            error(message[ERROR_SYNTAX],0);
+    for(;;) {
+        char *start = src;
+        // All delimiters and the suffix dot are at or below ';' in ASCII.
+        // Skip the usual alphabetic prefix without a table lookup per byte.
+        while((uint8_t)*src > ';') src++;
+        char *dot = NULL;
+        while(!ISMNEMONICEND(*src)) {
+            if(*src == '.' && !dot) dot = src;
+            src++;
         }
+        char end = *src;
+        *src = 0;
+        // Preserve the byte-sized length check, including a 256-byte token.
+        if((uint8_t)(src - start) == 0) return;
+        if(end == ':') {
+            if(currentline.label) {
+                error(message[ERROR_SYNTAX],0);
+                return;
+            }
+            currentline.label = start;
+            advanceAnonymousLabel();
+            src++;
+            while(ISSPACE(*src)) src++;
+            continue;
+        }
+        if(end && end != ';') currentline.next = src+1;
+        currentline.mnemonic = start;
+        // Split a suffix only after ruling out labels and leading dots.
+        if(dot == start) asmcmd = true;
+        else if(dot) {
+            *dot = 0;
+            currentline.suffix = dot+1;
+            currentline.suffixpresent = true;
+        }
+        break;
     }
-
-    if(streamtoken.start[0] == '.') {
-        // should be an assembler command
-        asmcmd = true;
-        currentline.mnemonic = streamtoken.start;
-    }
-    else parse_command(streamtoken.start); // ez80 split suffix and set mnemonic for search
 
     currentline.current_instruction = instruction_lookup(currentline.mnemonic);
     if(currentline.current_instruction == NULL) {
@@ -457,7 +514,7 @@ void parseLine(char *src) {
             return;
         }
         // Check for assembler command
-        currentline.mnemonic = streamtoken.start + 1;
+        currentline.mnemonic++;
         currentline.current_instruction = instruction_lookup(currentline.mnemonic);
         if((currentline.current_instruction == NULL) ||
            (currentline.current_instruction->type != ASSEMBLER)) {
@@ -466,12 +523,12 @@ void parseLine(char *src) {
         }
         // Valid assembler command found (with a .)
     }
-    if((streamtoken.terminator == ';') || (streamtoken.terminator == 0)) 
-        currentline.next = NULL;
-    else currentline.next = streamtoken.next;
-
     switch(currentline.current_instruction->type) {
         case EZ80:
+            // Matching reads both operands even on zero-operand instructions.
+            // Directives set their own values and never use this matcher.
+            resetOperand(&operand1);
+            resetOperand(&operand2);
             if(currentline.next) {
                 oplength = getOperandToken(&streamtoken, currentline.next);
                 if(oplength) {
@@ -512,7 +569,7 @@ operands:
         switch(streamtoken.terminator) {
             case ';':
                 currentline.next = streamtoken.next;
-                goto comment;
+                return;
             case 0:
                 currentline.next = NULL;
                 return;
@@ -535,7 +592,7 @@ operands:
                         }
                         unknown3rdoperand = false; // any next operand should throw an error
                         operand1 = operand2; // switch operands
-                        memset(&operand2, 0, (sizeof(operand_t) - sizeof(operand2.immediate_name) + 1));
+                        resetOperand(&operand2);
                         argcount--;
                     }
                     else {
@@ -551,9 +608,6 @@ operands:
                 break;
         }
     }
-
-comment:
-    currentline.comment = currentline.next;
 }
 
 // Parse an immediate value from currentline.next
@@ -1258,7 +1312,9 @@ void processMacro(void) {
     lastmacrolineptr = macrolineptr;
     while(getnextMacroLine(&macrolineptr, macroline)) {
         if(listing) listStartLine(macroline, macrolinenumber);
-        parseLine(macroline);
+        char *src = macroline;
+        while(ISSPACE(*src)) src++;
+        parseLine(src);
 
         if(!currentline.current_macro) processInstructions();
         else {
@@ -1348,12 +1404,17 @@ void processContent(const char *filename) {
         ci->currentlinenumber++;
         if(listing) listStartLine(line, ci->currentlinenumber);
 
-        parseLine(line);
-
-        if(!currentline.current_macro) processInstructions();
-        else {
-            processMacro();
-            processedmacro = true;
+        // Empty and comment-only lines still participate in listing output.
+        char *src = line;
+        while(*src == ' ') src++;
+        while(ISSPACE(*src)) src++;
+        if(*src && *src != ';') {
+            parseLine(src);
+            if(!currentline.current_macro) processInstructions();
+            else {
+                processMacro();
+                processedmacro = true;
+            }
         }
         if(errorcount || issue_warning) {
             getlastContentLine(line, ci);

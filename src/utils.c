@@ -146,7 +146,6 @@ uint8_t getMnemonicToken(streamtoken_t *token, char *src) {
     uint8_t length = 0;
 
     // skip leading space
-    while(*src == ' ') src++;
     while(ISSPACE(*src)) src++;
     if(*src == 0) {
         memset(token, 0, sizeof(streamtoken_t));
@@ -162,56 +161,6 @@ uint8_t getMnemonicToken(streamtoken_t *token, char *src) {
     else token->next = src;
 
     *src = 0; // terminate stream
-    return length;
-}
-
-// fill the streamtoken_t object, parse it as an operand
-// returns the number of Operator characters found, or 0 if none
-uint8_t getOperandToken(streamtoken_t *token, char *src) {
-    uint8_t length = 0;
-
-    // skip leading space
-    while(*src == ' ') src++;
-    while(ISSPACE(*src)) src++;
-    if(*src == 0) {
-        memset(token, 0, sizeof(streamtoken_t));
-        return 0;
-    }
-    token->start = src;
-
-    // Scan ordinary text without carrying quote state through every character.
-    // Preserve the existing rule: a doubled closing quote is consumed too.
-    for(;;) {
-        char c = *src;
-        if(c == 0 || c == ',' || c == ';') break;
-        src++;
-        length++;
-        if(c != '\'') continue;
-        while(*src && *src != '\'') {
-            src++;
-            length++;
-        }
-        if(*src) {
-            src++;
-            length++;
-            if(*src == '\'') {
-                src++;
-                length++;
-            }
-        }
-    }
-
-    token->terminator = *src;
-    if(*src) token->next = src+1;
-    else token->next = src;
-
-    if(length) {
-        *src-- = 0; // terminate early and revert one character
-        while(ISSPACE(*src)) { // remove trailing space(s)
-            *src-- = 0; // terminate on trailing spaces
-            if(length-- == 0) break;
-        }
-    }
     return length;
 }
 
@@ -241,78 +190,36 @@ uint8_t getBracketToken(streamtoken_t *token, char *src) {
 }
 
 uint8_t getDefineValueToken(streamtoken_t *token, char *src) {
-    uint8_t length = 0;
-    tokenclass_t state;
-    bool escaped = false;
-    bool terminated;
-
-    // skip leading space
-    while(*src == ' ') src++;
     while(ISSPACE(*src)) src++;
-    if(*src == 0) {
-        memset(token, 0, sizeof(streamtoken_t));
+    if(!*src) {
+        memset(token, 0, sizeof(*token));
         return 0;
     }
     token->start = src;
 
-    switch(*src) {
-        case '\"':
-            state = TOKEN_STRING;
-            src++;
-            length++;
-            break;
-        case '\'':
-            state = TOKEN_LITERAL;
-            src++;
-            length++;
-            break;
-        case '(':
-            state = TOKEN_BRACKET;
-            src++;
-            length++;
-            break;
-        default:
-            state = TOKEN_REGULAR;
-    }
-
-    while(*src) {
-        terminated = false;
-        switch(state) {
-            case TOKEN_STRING:
-                switch(*src) {
-                    case '\\':
-                        escaped = !escaped;
-                        break;
-                    case '\"':
-                        if(!escaped) state = TOKEN_REGULAR;
-                        escaped = false;
-                        break;
-                    default:
-                        escaped = false;
-                        break;
-                }
-                break;
-            case TOKEN_LITERAL:
-                if(*src == '\'') {
-                    if(*(src+1) == '\'') {
-			            src++;
-                    	length++;
-		            }
-        		    state = TOKEN_REGULAR;
-                }
-                break;
-            case TOKEN_BRACKET:
-                if(*src == ')') state = TOKEN_REGULAR;
-                break;
-            case TOKEN_REGULAR:
-                terminated = ((*src == ';') || (*src == ',') || (*src == '='));
-                break;            
-        }
-        if(terminated) break;
+    // Only the leading string, literal or parenthesis protects separators.
+    if(*src == '"') {
         src++;
-        length++;
+        while(*src && *src != '"') {
+            if(*src == '\\' && src[1]) src++;
+            src++;
+        }
+        if(*src) src++;
+        else error(message[ERROR_STRING_NOTTERMINATED],0);
     }
-
+    else if(*src == '\'') {
+        src++;
+        while(*src && *src != '\'') src++;
+        if(*src) {
+            src++;
+            if(*src == '\'') src++;
+        }
+    }
+    else if(*src == '(') {
+        while(*src && *src != ')') src++;
+    }
+    while(*src && *src != ';' && *src != ',' && *src != '=') src++;
+    uint8_t length = (uint8_t)(src - token->start);
     token->terminator = *src;
     if(*src) token->next = src+1;
     else token->next = src;
@@ -324,7 +231,6 @@ uint8_t getDefineValueToken(streamtoken_t *token, char *src) {
             if(length-- == 0) break;
         }
     }
-    if(state == TOKEN_STRING) error(message[ERROR_STRING_NOTTERMINATED],0);
     return length;
 }
 

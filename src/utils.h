@@ -10,12 +10,10 @@
  *   -----------------------------------------------------------------------------
  *   getLabelToken()       - :/;/0      - No                  - No
  *   getMnemonicToken()    - ;/spaces/0 - No                  - No
- *   getOperandToken()     - ;/,/0      - Yes                 - No
  *   getDefineValueToken() - ;/,/=/0    - Yes                 - Yes
  * 
  */
 uint8_t  getMnemonicToken(streamtoken_t *token, char *src);
-uint8_t  getOperandToken(streamtoken_t *token, char *src);
 uint8_t  getDefineValueToken(streamtoken_t *token, char *src);
 
 // Source-line destinations need LINEBUFFERSIZE bytes (content, LF, zero).

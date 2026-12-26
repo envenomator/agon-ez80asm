@@ -278,11 +278,7 @@ typedef struct {
     char*           label;
     char*           mnemonic;
     char*           suffix;
-    char*           operand1;
-    char*           operand2;
-    char*           comment;
     bool            suffixpresent;
-    uint24_t size;      // byte size of the assembler-command output in db/defb/dw/defw
 } tokenline_t;
 
 typedef struct {
@@ -387,13 +383,6 @@ typedef enum {
     LEVEL_ERROR,
     LEVEL_WARNING
 } errorlevel_t;
-
-typedef enum {
-    TOKEN_REGULAR,
-    TOKEN_STRING,
-    TOKEN_LITERAL,
-    TOKEN_BRACKET
-} tokenclass_t;
 
 typedef enum {
     START,
