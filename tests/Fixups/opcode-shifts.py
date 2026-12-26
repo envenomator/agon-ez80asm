@@ -19,4 +19,16 @@ for i,cc in enumerate(['nz','z','nc','c','po','pe','p','m']):
     s+='jp '+cc+',$123456\ncall '+cc+',$123456\nret '+cc+'\n'
     expected.extend([0xc2+i*8,0x56,0x34,0x12,0xc4+i*8,0x56,0x34,0x12,0xc0+i*8])
 check(s,bytes(expected))
-print('3 additional opcode-field cases passed (88 instructions)')
+# The general register forms include A and preserve signed index displacements.
+s = ''
+expected = bytearray()
+for reg, index in registers:
+    s += f'ld {reg},(hl)\nld (hl),{reg}\nld {reg},(ix+delta)\nld (iy-delta),{reg}\n'
+    expected.extend([0x46 + 8*index, 0x70 + index,
+                     0xdd, 0x46 + 8*index, 3, 0xfd, 0x70 + index, 0xfd])
+check(s + 'delta: equ 3\n', bytes(expected))
+# Single-byte emission must define labels, flush deferred padding and leave
+# following prefixed instructions and forward references at the proper offsets.
+check('org 0\nld hl,dest\nds 2\ndest: ld c,a\ninc b\nret nz\nld.lil sp,dest\n',
+      bytes.fromhex('21 06 00 00 ff ff 4f 04 c0 5b 31 06 00 00'))
+print('5 additional opcode-field cases passed')

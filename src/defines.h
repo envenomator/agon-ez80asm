@@ -39,7 +39,9 @@ typedef enum {
 #endif
 
 // Individual registers - 24-bit bitfield
-#define R_NONE  0x000000
+// Give an absent register its own bit so it matches only RS_NONE.
+// Register operands and empty slots then use the same intersection test.
+#define R_NONE  0x200000
 #define R_A     0x000001
 #define R_B     0x000002
 #define R_C     0x000004
@@ -63,7 +65,7 @@ typedef enum {
 #define R_I     0x100000
 
 // Register sets (mask filters)
-#define RS_NONE    0x0
+#define RS_NONE    R_NONE
 #define RS_R    R_A | R_B | R_C | R_D | R_E | R_H | R_L
 #define RS_RR   R_BC | R_DE | R_HL
 #define RS_IR   R_IXH | R_IXL | R_IYH | R_IYL
@@ -198,32 +200,19 @@ typedef struct {
     uint8_t         opcode;
 } opcodesequence_t;
 
-// True when two register sets share a register, or when neither of them names
-// one at all -- the test the instruction matcher applies to each operand.
-//
-// A macro over the bytes of the two words, not `(a & b) || !(a | b)`, because
-// the eZ80 has no 24-bit AND or OR: written the obvious way this becomes four
-// library calls, and the matcher runs it once per candidate encoding of a
-// mnemonic -- about a hundred of them for LD alone, on every LD, on both
-// passes. Only the low three bytes are looked at; the register bits occupy 21
-// of them, and on the PC build, where uint24_t is a 32-bit type, the fourth is
-// always zero.
+// The eZ80 has no native 24-bit AND or OR. Test the three mask bytes
+// directly to avoid runtime helpers in the candidate loop.
 #define REGSETBYTE(p, n)    (((const uint8_t *)(p))[n])
 #define REGSETOVERLAP(a, b)                                     \
     (((REGSETBYTE(a,0) & REGSETBYTE(b,0)) |                     \
       (REGSETBYTE(a,1) & REGSETBYTE(b,1)) |                     \
       (REGSETBYTE(a,2) & REGSETBYTE(b,2))) != 0)
-#define REGSETEMPTY(a, b)                                       \
-    (((REGSETBYTE(a,0) | REGSETBYTE(b,0)) |                     \
-      (REGSETBYTE(a,1) | REGSETBYTE(b,1)) |                     \
-      (REGSETBYTE(a,2) | REGSETBYTE(b,2))) == 0)
-#define REGSETMATCH(a, b)   (REGSETOVERLAP(a, b) || REGSETEMPTY(a, b))
 
 // True when a 32-bit value does not fit in one, two or three bytes, signed or
 // unsigned -- what the truncation warnings ask about every initializer in a
 // DB/DW/DL list and about every 8-bit immediate. The bytes above the ones kept
 // have to be all zero, or all ones with the sign bit of the last kept byte
-// set. Written out like this for the same reason as REGSETMATCH(): a 32-bit
+// set. Written out like this for the same reason as REGSETOVERLAP(): a 32-bit
 // comparison on the eZ80 is a library call.
 #define VALUEBYTE(p, n)     (((const uint8_t *)(p))[n])
 #define OUTOFRANGE8(p)                                          \

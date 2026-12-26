@@ -36,7 +36,6 @@ void parse_operand(char *string, uint8_t len, operand_t *operand) {
     char *ptr = string;
 
     operand->addressmode = NOREQ;
-    operand->reg = R_NONE;
 
     // direct or indirect
     if(*ptr == '(') {
@@ -458,6 +457,7 @@ static inline uint8_t getOperandToken(streamtoken_t *token, char *src) {
 static inline void resetOperand(operand_t *operand) {
     // Clear the metadata and only the first byte of the name.
     memset(operand, 0, offsetof(operand_t, immediate_name) + 1);
+    operand->reg = R_NONE;
 }
 
 // The caller has skipped indentation, after preserving the original listing.
@@ -1240,11 +1240,7 @@ void processInstructions(void){
                 list = currentline.current_instruction->list;
                 match = false;
                 for(listitem = currentline.current_instruction->listnumber; listitem > 0; listitem--, list++) {
-                    // Cheapest test first, and reject on it. A mnemonic like LD
-                    // has around a hundred candidate encodings and the addressing
-                    // modes rule out nearly all of them in a couple of byte
-                    // comparisons, which is a good deal less work than comparing
-                    // two register sets.
+                    // Reject incompatible modes before checking register masks.
                     condmatch = ((list->conditionsA & MODECHECK) == operand1.addressmode) && ((list->conditionsB & MODECHECK) == operand2.addressmode);
                     if(list->flags & F_CCOK) {
                         // Takes a condition code, and then it matches whatever
@@ -1253,9 +1249,9 @@ void processInstructions(void){
                     }
                     else {
                         if(!condmatch) continue;
-                        if(!REGSETMATCH(&list->regsetA, &operand1.reg)) continue;
+                        if(!REGSETOVERLAP(&list->regsetA, &operand1.reg)) continue;
                     }
-                    if(!REGSETMATCH(&list->regsetB, &operand2.reg)) continue;
+                    if(!REGSETOVERLAP(&list->regsetB, &operand2.reg)) continue;
 
                     match = true;
                     if(!(cputype & list->cpu)) {

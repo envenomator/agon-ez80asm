@@ -60,13 +60,16 @@ int main(void) {
             0, R_A, R_B, R_C, R_D, R_E, R_H, R_L, R_BC, R_DE, R_HL, R_SP, R_AF,
             R_IX, R_IY, R_IXH, R_IXL, R_IYH, R_IYL, R_R, R_MB, R_I,
             R_IX|R_IXH|R_IXL, R_IY|R_IYH|R_IYL, R_IXL|R_IYL,
-            R_A|R_B|R_C|R_D|R_E|R_H|R_L, 0xffffff
+            R_A|R_B|R_C|R_D|R_E|R_H|R_L, 0x1fffff
         };
         unsigned a, b;
         for(a = 0; a < sizeof(sets)/sizeof(sets[0]); a++) {
             for(b = 0; b < sizeof(sets)/sizeof(sets[0]); b++) {
                 bool want = (sets[a] & sets[b]) || !(sets[a] | sets[b]);
-                check(!REGSETMATCH(&sets[a], &sets[b]) == !want, "REGSETMATCH", (long)(a * 100 + b));
+                // Compare the new no-register bit with the original empty-set rule.
+                uint24_t left = sets[a] ? sets[a] : R_NONE;
+                uint24_t right = sets[b] ? sets[b] : RS_NONE;
+                check(!REGSETOVERLAP(&left, &right) == !want, "register match", (long)(a * 100 + b));
                 check(!REGSETOVERLAP(&sets[a], &sets[b]) == !(sets[a] & sets[b]), "REGSETOVERLAP", (long)(a * 100 + b));
             }
         }
