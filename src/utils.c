@@ -415,21 +415,15 @@ int32_t getExpressionValue(char *str, requiredResult_t requirement) {
             // Only accept complete literals that fit in 24 bits. Check the
             // length once after scanning. Longer values, labels and compound
             // expressions fall through to the original 32-bit evaluator.
-            const char *digits = start + 2;
-            const char *p = digits;
+            char *digits = start + 2;
+            char *p = digits;
             uint24_t n = 0;
             if((start[1] | 0x20) == 'x') {
-                uint8_t x;
-                while((x = hexDigit(*p)) <= 15) {
-                    n = (n << 4) + x;
-                    p++;
-                }
+                n = scanHexDigits(&p);
                 if(!*p && p != digits && (size_t)(p - digits) <= 6) return n;
             }
             else if((start[1] | 0x20) == 'b') {
-                while((uint8_t)(*p - '0') <= 1) {
-                    n = n + n + (*p++ - '0');
-                }
+                n = scanBinaryDigits(&p);
                 if(!*p && p != digits && (size_t)(p - digits) <= 24) return n;
             }
         }

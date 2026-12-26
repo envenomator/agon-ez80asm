@@ -29,4 +29,26 @@ static inline uint8_t hexByte(uint8_t hi, uint8_t lo) {
     return high[hi] | lo;
 }
 
+// Scan a run of digits without consuming the delimiter. Callers must
+// check the digit count before using the native-width accumulator.
+static inline uint24_t scanHexDigits(char **cursor) {
+    char *p = *cursor;
+    uint24_t n = 0;
+    uint8_t x;
+    while((x = hexDigit(*p)) <= 15) {
+        n = (n << 4) + x;
+        p++;
+    }
+    *cursor = p;
+    return n;
+}
+
+static inline uint24_t scanBinaryDigits(char **cursor) {
+    char *p = *cursor;
+    uint24_t n = 0;
+    while((uint8_t)(*p - '0') <= 1) n = n + n + (*p++ - '0');
+    *cursor = p;
+    return n;
+}
+
 #endif // STR2NUM_H

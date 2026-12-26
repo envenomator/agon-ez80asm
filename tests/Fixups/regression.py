@@ -147,6 +147,27 @@ check('org 0\njr hl_next\njr bc_next+1\nhl_next: nop\nbc_next: nop\n',
 check('ld hl,\n', error='missing operand')
 check('ld c,a,b\n', error='too many')
 
+# The first operand may bypass tokenization. Extra whitespace forces the
+# general path. Both paths must agree on values, delimiters and fixups.
+for gap in (' ', '  '):
+    check(f'cp{gap}0XfE; comment\nsub{gap}#0A\nand{gap}%1010\nor{gap}0B11\n'
+          f'xor{gap}7fH\ncp{gap}42\ncp{gap}0bh\ncp{gap}0b1h\n',
+          bytes.fromhex('fe fe d6 0a e6 0a f6 03 ee 7f fe 2a fe 0b fe b1'))
+    check(f'ld{gap}(0x123456),a\nld{gap}($abcd) ,hl\nout{gap}(0Xfe), a\n'
+          f'bit{gap}3 ,(iy+4)\nres{gap}7,b\nset{gap}0,(hl)\nim{gap}2\nrst{gap}0x18\n',
+          bytes.fromhex('32 56 34 12 22 cd ab 00 d3 fe fd cb 04 5e cb b8 cb c6 ed 5e df'))
+    check(f'org 0\njr{gap}$\nrelocate $8000\njp{gap}$\nendrelocate\n'
+          f'jp{gap}0xFFFFff\njp{gap}%111111111111111111111111\n',
+          bytes.fromhex('18 fe c3 00 80 00 c3 ff ff ff c3 ff ff ff'))
+    check(f'cp{gap}0xZ\ncp{gap}0b2\ncp{gap}1+later\nld{gap}(0x20+later),a\n'
+          '0xZ: equ 1\n0b2: equ 2\nlater: equ 3\n',
+          bytes.fromhex('fe 01 fe 02 fe 04 32 23 00 00'))
+check('bit 0x08,a\n', error='0x08')
+check('im %11\n', error='%11')
+check('rst #09\n', error='#09')
+check('ld (0x1234,a\n', error='bracket')
+check('ld (0x1234),\n', error='missing operand')
+
 # No operand state (fixup, suffix, index or displacement) may survive
 # directives, a label-only line, comments and instructions of different arity.
 check('org 0\nld.lil ix,target\n; comment\n\nvalue: equ 7\n'

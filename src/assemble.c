@@ -467,12 +467,69 @@ static inline void resetOperand(operand_t *operand) {
     operand->reg = R_NONE;
 }
 
-// Called with operand1 reset. Recognize a complete register or condition
+// Recognize a complete unsigned literal before tokenization. On a miss
+// leave the source and operand intact for the expression parser.
+static char *parseNumericFirstOperand(char *p) {
+    bool indirect = *p == '(';
+    if(indirect) {
+        p++;
+        // Leave (HL), (IX+d) and other register forms to parse_operand.
+        if((uint8_t)*p > '9') return NULL;
+    }
+    char *start = p;
+    uint24_t n = 0;
+    if(*p == '$' || *p == '#' || (p[0] == '0' && (p[1] | 0x20) == 'x')) {
+        p += *p == '0' ? 2 : 1;
+        char *digits = p;
+        n = scanHexDigits(&p);
+        if(p == digits && *start == '$' && !relocate) n = address;
+        else if(p == digits || (size_t)(p - digits) > 6) return NULL;
+    }
+    else if(*p == '%' || (p[0] == '0' && (p[1] | 0x20) == 'b')) {
+        p += *p == '0' ? 2 : 1;
+        char *digits = p;
+        n = scanBinaryDigits(&p);
+        if(p == digits || (size_t)(p - digits) > 24) return NULL;
+    }
+    else if((uint8_t)(*p - '0') <= 9) {
+        if(p[1] && (p[2] | 0x20) == 'h') {
+            uint8_t lo = hexDigit(p[1]);
+            if(lo > 15) return NULL;
+            n = hexByte(*p - '0', lo);
+            p += 3;
+        }
+        else {
+            n = *p++ - '0';
+            if((uint8_t)(*p - '0') <= 9) n = n * 10 + (*p++ - '0');
+        }
+    }
+    else return NULL;
+    char *end = p;
+    if(indirect) {
+        if(*p != ')') return NULL;
+        p++;
+    }
+    while(ISSPACE(*p)) p++;
+    if(*p && *p != ',' && *p != ';') return NULL;
+    // Diagnostics and three-operand RES/SET need the original spelling.
+    size_t len = end - start;
+    memcpy(operand1.immediate_name, start, len);
+    operand1.immediate_name[len] = 0;
+    operand1.indirect = indirect;
+    operand1.addressmode = indirect ? IMM | INDIRECT : IMM;
+    operand1.immediate = n;
+    operand1.immediate_provided = true;
+    lastFixup = NULL;
+    expressionUnknown = false;
+    return p;
+}
+
+// Called with operand1 reset. Recognize a register, condition or number
 // before tokenization, leaving the input and operand untouched on a miss.
 // Return the delimiter so the ordinary parser can resume at operand two.
 static char *parseDirectFirstOperand(char *p) {
-    uint8_t c = TOLOWER(p[0]);
-    if(c < 'a' || c > 'z') return NULL;
+    uint8_t c = p[0] | 0x20;
+    if(c < 'a' || c > 'z') return parseNumericFirstOperand(p);
     char *end = p + 1;
     // All candidate second letters are above ';'. Check the actual letter
     // below, after ruling out longer names, expressions and AF'.
