@@ -88,12 +88,15 @@ static inline void prefix_ddfd_suffix(void) {
 __attribute__((always_inline))
 #endif
 static inline bool registerTransform(const operand_t *op, uint8_t type) {
+    // Pre-encode the 0..7 register and condition indices to avoid eZ80 shift helpers.
+    static const uint8_t field3[] = {0, 8, 16, 24, 32, 40, 48, 56};
+    static const uint8_t field4[] = {0, 16, 32, 48, 64, 80, 96, 112};
     switch(type) {
         case TRANSFORM_NONE: break;
-        case TRANSFORM_Y: output.opcode |= op->reg_index << 3; break;
+        case TRANSFORM_Y: output.opcode |= field3[op->reg_index]; break;
         case TRANSFORM_Z: output.opcode |= op->reg_index; break;
-        case TRANSFORM_P: output.opcode |= op->reg_index << 4; break;
-        case TRANSFORM_CC: output.opcode |= op->cc_index << 3; break;
+        case TRANSFORM_P: output.opcode |= field4[op->reg_index]; break;
+        case TRANSFORM_CC: output.opcode |= field3[op->cc_index]; break;
         default: return false;
     }
     return true;
