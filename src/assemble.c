@@ -462,6 +462,104 @@ static inline void resetOperand(operand_t *operand) {
     operand->reg = R_NONE;
 }
 
+// Called with operand1 reset. Recognize a complete register or condition
+// before tokenization, leaving the input and operand untouched on a miss.
+// Return the delimiter so the ordinary parser can resume at operand two.
+static char *parseDirectFirstOperand(char *p) {
+    uint8_t c = TOLOWER(p[0]);
+    if(c < 'a' || c > 'z') return NULL;
+    char *end = p + 1;
+    // All candidate second letters are above ';'. Check the actual letter
+    // below, after ruling out longer names, expressions and AF'.
+    if((uint8_t)*end > ';') end++;
+    char *sep = end;
+    while(ISSPACE(*sep)) sep++;
+    if(*sep && *sep != ',' && *sep != ';') return NULL;
+    if(end == p + 1) {
+        switch(c) {
+            case 'a':
+                operand1.reg = R_A;
+                operand1.reg_index = R_INDEX_A;
+                return sep;
+            case 'b':
+                operand1.reg = R_B;
+                operand1.reg_index = R_INDEX_B;
+                return sep;
+            case 'c':
+                // C is both a register and a carry condition.
+                operand1.reg = R_C;
+                operand1.reg_index = R_INDEX_C;
+                operand1.cc = true;
+                operand1.cc_index = CC_INDEX_C;
+                return sep;
+            case 'd':
+                operand1.reg = R_D;
+                operand1.reg_index = R_INDEX_D;
+                return sep;
+            case 'e':
+                operand1.reg = R_E;
+                operand1.reg_index = R_INDEX_E;
+                return sep;
+            case 'h':
+                operand1.reg = R_H;
+                operand1.reg_index = R_INDEX_H;
+                return sep;
+            case 'l':
+                operand1.reg = R_L;
+                operand1.reg_index = R_INDEX_L;
+                return sep;
+            case 'z':
+                operand1.cc = true;
+                operand1.cc_index = CC_INDEX_Z;
+                operand1.addressmode = CC | CCA;
+                return sep;
+        }
+    }
+    else {
+        switch(c) {
+            case 'h':
+                if((p[1] | 0x20) != 'l') return NULL;
+                operand1.reg = R_HL;
+                operand1.reg_index = R_INDEX_HL;
+                return sep;
+            case 'd':
+                if((p[1] | 0x20) != 'e') return NULL;
+                operand1.reg = R_DE;
+                operand1.reg_index = R_INDEX_DE;
+                return sep;
+            case 'b':
+                if((p[1] | 0x20) != 'c') return NULL;
+                operand1.reg = R_BC;
+                operand1.reg_index = R_INDEX_BC;
+                return sep;
+            case 'a':
+                if((p[1] | 0x20) != 'f') return NULL;
+                operand1.reg = R_AF;
+                operand1.reg_index = R_INDEX_AF;
+                return sep;
+            case 'n':
+                if((p[1] | 0x20) == 'z') operand1.cc_index = CC_INDEX_NZ;
+                else if((p[1] | 0x20) == 'c') operand1.cc_index = CC_INDEX_NC;
+                else return NULL;
+                operand1.cc = true;
+                operand1.addressmode = CC | CCA;
+                return sep;
+            case 'i':
+                if((p[1] | 0x20) == 'x') operand1.reg = R_IX;
+                else if((p[1] | 0x20) == 'y') operand1.reg = R_IY;
+                else return NULL;
+                operand1.reg_index = R_INDEX_IX; // IX and IY share the HL index
+                return sep;
+            case 's':
+                if((p[1] | 0x20) != 'p') return NULL;
+                operand1.reg = R_SP;
+                operand1.reg_index = R_INDEX_SP;
+                return sep;
+        }
+    }
+    return NULL;
+}
+
 // The caller has skipped indentation, after preserving the original listing.
 static void parseLine(char *src) {
     uint8_t oplength = 0;
@@ -536,6 +634,18 @@ static void parseLine(char *src) {
             resetOperand(&operand1);
             resetOperand(&operand2);
             if(currentline.next) {
+                if(!currentExpandedMacro && inConditionalSection != CONDITIONSTATE_FALSE) {
+                    char *sep = parseDirectFirstOperand(currentline.next);
+                    if(sep) {
+                        if(*sep != ',') {
+                            currentline.next = *sep ? sep + 1 : NULL;
+                            return;
+                        }
+                        argcount = 1;
+                        streamtoken.next = sep + 1;
+                        goto nextOperand;
+                    }
+                }
                 oplength = getOperandToken(&streamtoken, currentline.next);
                 if(oplength) {
                     goto operands;
@@ -603,6 +713,7 @@ operands:
                         return;
                     }
                 }
+nextOperand:
                 oplength = getOperandToken(&streamtoken, streamtoken.next);
                 if(oplength == 0) {
                     error(message[ERROR_MISSINGOPERAND],0);

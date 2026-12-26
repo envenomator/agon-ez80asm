@@ -117,6 +117,22 @@ check('include "a.s"\ninclude "b.s"\n', bytes([3, 4]),
 check('org 0\ndb 0\nds 3\nld.lil ix,target\nbit bitno,(iy+disp)\ntarget: nop\n'
       'bitno: equ 5\ndisp: equ 2\n',
       bytes.fromhex('00 ff ff ff 5b dd 21 0e 00 00 fd cb 02 6e 00'))
+# Direct first operands must agree with the general path (extra whitespace).
+# C is both a register and a condition. Register prefixes in labels and
+# expressions must continue through the ordinary expression parser.
+for gap in (' ', '  '):
+    check(f'ld{gap}A,b\nld{gap}b ,c\nld{gap}C,d\nld{gap}d,e\nld{gap}E,h\n'
+          f'ld{gap}h,l\nld{gap}L,a\npush{gap}Bc\npush{gap}DE\npush{gap}hL\n'
+          f'push{gap}Af\npush{gap}iX\npush{gap}Iy\nld{gap}Sp,hl\n',
+          bytes.fromhex('78 41 4a 53 5c 65 6f c5 d5 e5 f5 dd e5 fd e5 f9'))
+    check(f'jr{gap}C ,done\njr{gap}nC,done\njr{gap}Z,done\njr{gap}Nz,done\n'
+          f'done: ret{gap}c\t; carry\nret{gap}Z; zero\n',
+          bytes.fromhex('38 06 30 04 28 02 20 00 d8 c8'))
+check('org 0\njr hl_next\njr bc_next+1\nhl_next: nop\nbc_next: nop\n',
+      bytes.fromhex('18 02 18 02 00 00'))
+check('ld hl,\n', error='missing operand')
+check('ld c,a,b\n', error='too many')
+
 # No operand state (fixup, suffix, index or displacement) may survive
 # directives, a label-only line, comments and instructions of different arity.
 check('org 0\nld.lil ix,target\n; comment\n\nvalue: equ 7\n'
