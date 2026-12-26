@@ -41,8 +41,8 @@ jobs:
             artifact_name: ez80asm-linux_x86_64.tar.gz
 #          - os: self-hosted
 #            artifact_name: ez80asm-linux_aarch64.tar.gz
-          - os: macos-latest
-            artifact_name: ez80asm-darwin_arm64.tar.gz
+#          - os: macos-latest
+#            artifact_name: ez80asm-darwin_arm64.tar.gz
           - os: windows-2022
             artifact_name: ez80asm.exe
 
