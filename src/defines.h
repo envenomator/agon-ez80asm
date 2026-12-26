@@ -176,7 +176,6 @@ typedef struct {
     bool            cc;
     uint8_t         cc_index;
     int24_t         displacement;           // larger, so we can check range
-    bool            displacement_provided;
     bool            immediate_provided;
     int32_t         immediate;
     uint8_t         addressmode;

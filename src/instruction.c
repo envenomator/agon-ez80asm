@@ -69,17 +69,14 @@ static inline uint8_t get_ddfd_prefix(const uint24_t *reg) {
 __attribute__((always_inline))
 #endif
 static inline void prefix_ddfd_suffix(void) {
-    uint8_t prefix1, prefix2;
-
-    prefix1 = get_ddfd_prefix(&operand1.reg);
-    prefix2 = get_ddfd_prefix(&operand2.reg);
-
-    if((!prefix1 && prefix2) || (!operand1.indirect && prefix1 && prefix2)) {
-        output.prefix1 = prefix2;
-   }
-    else {
-        output.prefix1 = prefix1;
-   }
+    // An indirect indexed destination selects the prefix regardless of the source.
+    uint8_t first = get_ddfd_prefix(&operand1.reg);
+    if(first && operand1.indirect) {
+        output.prefix1 = first;
+        return;
+    }
+    uint8_t second = get_ddfd_prefix(&operand2.reg);
+    output.prefix1 = second ? second : first;
 }
 
 // Only these transforms have a complete result from register/condition fields.

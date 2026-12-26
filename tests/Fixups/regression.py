@@ -205,4 +205,15 @@ check('macro aGk\nnop\nendmacro\naZc\n', error='Invalid mnemonic')
 check('macro q\ndb 1\nendmacro\nmacro ldmore\ndb 2\nendmacro\n'
       'Q\nLdMore\nLd.SiS hl,0x1234\nLdIr\n.Dw32 3\n',
       bytes.fromhex('01 02 40 21 34 12 ed b0 03 00 00 00'))
+# IX/IY offsets, signed boundaries, spacing and non-indirect LEA.
+check('ld (iX+8),a\nld (IY-12), b\nld c,(Ix + 0)\n'
+      'ld a,(iy-128)\nld a,(ix+127)\nlea ix,iy + 32\n',
+      bytes.fromhex('dd 77 08 fd 70 f4 dd 4e 00 fd 7e 80 dd 7e 7f ed 54 20'))
+# A digit prefix alone does not determine the displacement. Resolve
+# full expressions, numeric suffixes and forward references normally.
+check('ld (ix+2+3),a\nld a,(iy-10h)\nld (iy- delta),42\n'
+      'bit 3,(ix+delta+1)\ndelta: equ 4\n',
+      bytes.fromhex('dd 77 05 fd 7e f0 fd 36 fc 2a dd cb 05 5e'))
+check('ld a,(iy-129)\n', error='offset exceeded')
+check('ld a,(ix+128)\n', error='offset exceeded')
 print(f'{checks} fixup cases passed')

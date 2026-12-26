@@ -170,80 +170,42 @@ static inline void parse_operand(char *string, uint8_t len, operand_t *operand) 
                     return;
                 case 'x':
                 case 'X':
-                    while(ISSPACE(*ptr)) ptr++; // eat spaces
-                    switch(*ptr++) {
-                        case 0:
-                            operand->reg = R_IX;
-                            operand->reg_index = R_INDEX_IX;
-                            return;
-                        case 'h':
-                        case 'H':
-                            if(*ptr == 0) {
-                                operand->reg = R_IXH;
-                                return;
-                            }
-                            break;
-                        case 'l':
-                        case 'L':
-                            if(*ptr == 0) {
-                                operand->reg = R_IXL;
-                                return;
-                            }
-                            break;
-                        case '+':
-                        case '-':
-                            operand->reg = R_IX;
-                            operand->displacement_provided = true;
-                            operand->displacement = (int24_t)getExpressionValue(ptr, ALLOW_FORWARD);
-                            operand->fixup = lastFixup;
-                            if(*(ptr-1) == '-') {
-                                operand->displacement = -operand->displacement;
-                                negateFixup(operand->fixup);
-                            }
-                            return;
-                            break;
-                        default:
-                            break;
-                    }
-                    break;
                 case 'y':
-                case 'Y':
+                case 'Y': {
+                    bool iy = (ptr[-1] | 0x20) == 'y';
                     while(ISSPACE(*ptr)) ptr++; // eat spaces
-                    switch(*ptr++) {
-                        case 0:
-                            operand->reg = R_IY;
-                            operand->reg_index = R_INDEX_IY;
-                            return;
-                        case 'h':
-                        case 'H':
-                            if(*ptr == 0) {
-                                operand->reg = R_IYH;
-                                return;
-                            }
-                            break;
-                        case 'l':
-                        case 'L':
-                            if(*ptr == 0) {
-                                operand->reg = R_IYL;
-                                return;
-                            }
-                            break;
-                        case '+':
-                        case '-':
-                            operand->reg = R_IY;
-                            operand->displacement_provided = true;
+                    char part = *ptr++;
+                    if(!part) {
+                        operand->reg = iy ? R_IY : R_IX;
+                        operand->reg_index = R_INDEX_IX; // IX and IY share the HL index
+                        return;
+                    }
+                    if(part == '+' || part == '-') {
+                        operand->reg = iy ? R_IY : R_IX;
+                        // Only complete one- or two-digit offsets bypass expression
+                        // evaluation. Keep the original text for deferred fixups.
+                        uint8_t digit = (uint8_t)(*ptr - '0');
+                        if(digit <= 9 && !ptr[1]) operand->displacement = digit;
+                        else if(digit <= 9 && (uint8_t)(ptr[1] - '0') <= 9 && !ptr[2])
+                            operand->displacement = digit * 10 + (ptr[1] - '0');
+                        else {
                             operand->displacement = (int24_t)getExpressionValue(ptr, ALLOW_FORWARD);
                             operand->fixup = lastFixup;
-                            if(*(ptr-1) == '-') {
-                                operand->displacement = -operand->displacement;
-                                negateFixup(operand->fixup);
-                            }
-                            return;
-                            break;
-                        default:
-                            break;
+                            if(part == '-' && operand->fixup) negateFixup(operand->fixup);
+                        }
+                        if(part == '-') operand->displacement = -operand->displacement;
+                        return;
+                    }
+                    if(!*ptr && (part | 0x20) == 'h') {
+                        operand->reg = iy ? R_IYH : R_IXH;
+                        return;
+                    }
+                    if(!*ptr && (part | 0x20) == 'l') {
+                        operand->reg = iy ? R_IYL : R_IXL;
+                        return;
                     }
                     break;
+                }
                 default:
                     break;
             }
@@ -467,13 +429,28 @@ static inline void resetOperand(operand_t *operand) {
     operand->reg = R_NONE;
 }
 
-// Recognize a complete unsigned literal before tokenization. On a miss
+// Recognize a number or indexed first operand before tokenization. On a miss
 // leave the source and operand intact for the expression parser.
-static char *parseNumericFirstOperand(char *p) {
+static char *parseDirectValue(char *p) {
     bool indirect = *p == '(';
     if(indirect) {
         p++;
-        // Leave (HL), (IX+d) and other register forms to parse_operand.
+        // Accept a complete (IX+d) or (IY-d) only at an operand boundary.
+        if((*p | 0x20) == 'i') {
+            uint8_t reg = p[1] | 0x20;
+            if(reg != 'x' && reg != 'y') return NULL;
+            if(p[2] != '+' && p[2] != '-') return NULL;
+            uint8_t digit = (uint8_t)(p[3] - '0');
+            if(digit > 9 || p[4] != ')') return NULL;
+            char *sep = p + 5;
+            while(ISSPACE(*sep)) sep++;
+            if(*sep && *sep != ',' && *sep != ';') return NULL;
+            operand1.reg = reg == 'x' ? R_IX : R_IY;
+            operand1.indirect = true;
+            operand1.addressmode = INDIRECT;
+            operand1.displacement = p[2] == '-' ? -digit : digit;
+            return sep;
+        }
         if((uint8_t)*p > '9') return NULL;
     }
     char *start = p;
@@ -524,12 +501,12 @@ static char *parseNumericFirstOperand(char *p) {
     return p;
 }
 
-// Called with operand1 reset. Recognize a register, condition or number
+// Called with operand1 reset. Recognize a register, condition or value
 // before tokenization, leaving the input and operand untouched on a miss.
 // Return the delimiter so the ordinary parser can resume at operand two.
 static char *parseDirectFirstOperand(char *p) {
     uint8_t c = p[0] | 0x20;
-    if(c < 'a' || c > 'z') return parseNumericFirstOperand(p);
+    if(c < 'a' || c > 'z') return parseDirectValue(p);
     char *end = p + 1;
     // All candidate second letters are above ';'. Check the actual letter
     // below, after ruling out longer names, expressions and AF'.
