@@ -613,20 +613,21 @@ operandlist_t operands_jr[]= {
 };
 operandlist_t operands_ld[] = {
 // Common LD forms first. Preserve priority where register sets overlap.
+   {   RS_R,               NOREQ,   RS_R,               NOREQ,     TRANSFORM_Y,   TRANSFORM_Z,                F_NONE,BIT_Z80,0x00,0x40},
    {  RS_RR,               NOREQ,RS_NONE,         IMM|IMM_MMN,     TRANSFORM_P,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x01},
    {   RS_R,               NOREQ,RS_NONE,           IMM|IMM_N,     TRANSFORM_Y,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0x06},
    {   RS_R,               NOREQ,   R_HL,            INDIRECT,     TRANSFORM_Y,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x46},
    {RS_NONE,INDIRECT|IMM|IMM_MMN,    R_A,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x32},
-   {   RS_R,               NOREQ,   RS_R,               NOREQ,     TRANSFORM_Y,   TRANSFORM_Z,                F_NONE,BIT_Z80,0x00,0x40},
+   {   RS_R,               NOREQ, RS_IXY,            INDIRECT,     TRANSFORM_Y,TRANSFORM_NONE,F_DISPB|F_DDFDOK|S_ANY,BIT_Z80,0x00,0x46},
    {   R_HL,               NOREQ,RS_NONE,INDIRECT|IMM|IMM_MMN,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x2A},
    {    R_A,               NOREQ,RS_NONE,INDIRECT|IMM|IMM_MMN,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x3A},
    {RS_NONE,INDIRECT|IMM|IMM_MMN,   R_HL,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x22},
    {   R_HL,            INDIRECT,   RS_R,               NOREQ,  TRANSFORM_NONE,   TRANSFORM_Z,                 S_ANY,BIT_Z80,0x00,0x70},
-   {   RS_R,               NOREQ, RS_IXY,            INDIRECT,     TRANSFORM_Y,TRANSFORM_NONE,F_DISPB|F_DDFDOK|S_ANY,BIT_Z80,0x00,0x46},
+   { RS_IXY,               NOREQ,RS_NONE,         IMM|IMM_MMN,  TRANSFORM_NONE,TRANSFORM_NONE,        F_DDFDOK|S_ANY,BIT_Z80,0x00,0x21},
    { RS_IXY,            INDIRECT,   RS_R,               NOREQ,  TRANSFORM_NONE,   TRANSFORM_Z,F_DISPA|F_DDFDOK|S_ANY,BIT_Z80,0x00,0x70},
    {  RS_RR,            INDIRECT,    R_A,               NOREQ,     TRANSFORM_P,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x02},
-   { RS_IXY,               NOREQ,RS_NONE,         IMM|IMM_MMN,  TRANSFORM_NONE,TRANSFORM_NONE,        F_DDFDOK|S_ANY,BIT_Z80,0x00,0x21},
    {   R_HL,            INDIRECT,RS_NONE,           IMM|IMM_N,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x36},
+   {   R_SP,               NOREQ,   R_HL,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0xF9},
 // Remaining forms
    {    R_A,               NOREQ,   R_DE,            INDIRECT,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x1A},
    {  RS_RR,               NOREQ,   R_HL,            INDIRECT,     TRANSFORM_P,TRANSFORM_NONE,                 S_ANY,BIT_EZ80,0xED,0x07},
@@ -664,7 +665,6 @@ operandlist_t operands_ld[] = {
    {  RS_AE,               NOREQ,  RS_IR,               NOREQ,     TRANSFORM_Y, TRANSFORM_IR0,              F_DDFDOK,BIT_U80|BIT_EZ80,0x00,0x44},
    {  RS_RR,               NOREQ, RS_IXY,            INDIRECT,     TRANSFORM_P,TRANSFORM_NONE,F_DISPB|F_DDFDOK|S_ANY,BIT_EZ80,0x00,0x07},
    {  RS_RR,               NOREQ,RS_NONE,INDIRECT|IMM|IMM_MMN,     TRANSFORM_P,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xED,0x4B},
-   {   R_SP,               NOREQ,   R_HL,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0xF9},
    {   R_SP,               NOREQ, RS_IXY,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,        F_DDFDOK|S_ANY,BIT_Z80,0x00,0xF9},
    {   R_SP,               NOREQ,RS_NONE,         IMM|IMM_MMN,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x31},
    {   R_SP,               NOREQ,RS_NONE,INDIRECT|IMM|IMM_MMN,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xED,0x7B},
@@ -870,6 +870,9 @@ operandlist_t operands_rst[] = {
    {RS_NONE,           IMM|IMM_N,RS_NONE,               NOREQ,     TRANSFORM_N,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0xC7},
 };
 operandlist_t operands_sbc[] = {
+// The two-operand HL forms are disjoint from the accumulator forms.
+   {   R_HL,               NOREQ,  RS_RR,               NOREQ,  TRANSFORM_NONE,   TRANSFORM_P,                 S_ANY,BIT_Z80,0xED,0x42},
+   {   R_HL,               NOREQ,   R_SP,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xED,0x72},
    {    R_A,               NOREQ,   R_HL,            INDIRECT,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0x00,0x9E},
    {    R_A,               NOREQ,  RS_IR,               NOREQ,  TRANSFORM_NONE, TRANSFORM_IR0,              F_DDFDOK,BIT_U80|BIT_EZ80,0x00,0x9C},
    {    R_A,               NOREQ, RS_IXY,            INDIRECT,  TRANSFORM_NONE,TRANSFORM_NONE,F_DISPB|F_DDFDOK|S_ANY,BIT_Z80,0x00,0x9E},
@@ -882,8 +885,6 @@ operandlist_t operands_sbc[] = {
    {RS_NONE,           IMM|IMM_N,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0xDE},
    {   RS_R,               NOREQ,RS_NONE,               NOREQ,     TRANSFORM_Z,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0x98},
 
-   {   R_HL,               NOREQ,  RS_RR,               NOREQ,  TRANSFORM_NONE,   TRANSFORM_P,                 S_ANY,BIT_Z80,0xED,0x42},
-   {   R_HL,               NOREQ,   R_SP,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                 S_ANY,BIT_Z80,0xED,0x72},
 };
 operandlist_t operands_scf[] = {
    {RS_NONE,               NOREQ,RS_NONE,               NOREQ,  TRANSFORM_NONE,TRANSFORM_NONE,                F_NONE,BIT_Z80,0x00,0x37},

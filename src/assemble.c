@@ -1368,7 +1368,6 @@ static inline void processInstructions(void){
     operandlist_t *list;
     uint8_t listitem;
     bool match;
-    bool condmatch;
 
     if((currentline.mnemonic == NULL) && (inConditionalSection != CONDITIONSTATE_FALSE)) DEFINELABEL(address);
 
@@ -1380,14 +1379,16 @@ static inline void processInstructions(void){
                 match = false;
                 for(listitem = currentline.current_instruction->listnumber; listitem > 0; listitem--, list++) {
                     // Reject incompatible modes before checking register masks.
-                    condmatch = ((list->conditionsA & MODECHECK) == operand1.addressmode) && ((list->conditionsB & MODECHECK) == operand2.addressmode);
                     if(list->flags & F_CCOK) {
-                        // Takes a condition code, and then it matches whatever
-                        // register operand A names.
-                        if(!(condmatch || operand1.cc)) continue;
+                        // A condition code (including C) overrides the mode
+                        // test for these entries. Operand B still has to match.
+                        if(!operand1.cc && ((list->conditionsA & MODECHECK) != operand1.addressmode ||
+                                            (list->conditionsB & MODECHECK) != operand2.addressmode)) continue;
                     }
                     else {
-                        if(!condmatch) continue;
+                        // LD forms often differ only in the source mode.
+                        if((list->conditionsB & MODECHECK) != operand2.addressmode) continue;
+                        if((list->conditionsA & MODECHECK) != operand1.addressmode) continue;
                         if(!REGSETOVERLAP(&list->regsetA, &operand1.reg)) continue;
                     }
                     if(!REGSETOVERLAP(&list->regsetB, &operand2.reg)) continue;

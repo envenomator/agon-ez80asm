@@ -200,13 +200,16 @@ typedef struct {
     uint8_t         opcode;
 } opcodesequence_t;
 
-// The eZ80 has no native 24-bit AND or OR. Test the three mask bytes
-// directly to avoid runtime helpers in the candidate loop.
-#define REGSETBYTE(p, n)    (((const uint8_t *)(p))[n])
-#define REGSETOVERLAP(a, b)                                     \
-    (((REGSETBYTE(a,0) & REGSETBYTE(b,0)) |                     \
-      (REGSETBYTE(a,1) & REGSETBYTE(b,1)) |                     \
-      (REGSETBYTE(a,2) & REGSETBYTE(b,2))) != 0)
+// The eZ80 has no native 24-bit AND. Stop on the first shared bit.
+// On eZ80, check R_NONE first: empty and immediate operands
+// are common. Next check the ordinary eight-bit registers. Include
+// the fourth byte on hosts where uint24_t is a 32-bit type.
+#define REGSETBYTE(p, n)    (((const unsigned char *)(p))[n])
+#define REGSETOVERLAP(a, b)                                      \
+    ((REGSETBYTE(a,2) & REGSETBYTE(b,2)) || \
+     (REGSETBYTE(a,0) & REGSETBYTE(b,0)) || \
+     (REGSETBYTE(a,1) & REGSETBYTE(b,1)) || \
+     (sizeof(uint24_t) > 3 && (REGSETBYTE(a,3) & REGSETBYTE(b,3))))
 
 // True when a 32-bit value does not fit in one, two or three bytes, signed or
 // unsigned -- what the truncation warnings ask about every initializer in a
