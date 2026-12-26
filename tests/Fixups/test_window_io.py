@@ -15,12 +15,29 @@ with tempfile.TemporaryDirectory(prefix='ez80-window-') as directory:
     subprocess.run([cc, *flags, '-include',
                     str(repo / 'tests/Fixups/io_probe_redirect.h'), '-c',
                     str(repo / 'src/io.c'), '-o', str(root / 'io.o')], check=True)
-    sources = [str(p) for p in (repo / 'src').glob('*.c') if p.name != 'io.c']
+    # Reproduce the MOS emulator's stale position without changing other streams.
+    listing = root / 'listing_probe.c'
+    listing.write_text('#include <stdio.h>\n#undef ftell\n#define ftell(stream) 0L\n#include "listing.c"\n')
+    sources = [str(p) for p in (repo / 'src').glob('*.c') if p.name not in ('io.c', 'listing.c')]
+    sources.append(str(listing))
     subprocess.run([cc, *flags, '-Dmain=assemblerMain', *sources,
                     str(repo / 'tests/Fixups/io_probe.c'), str(root / 'io.o'),
                     '-o', str(root / 'probe')], check=True)
     environment = dict(os.environ)
     environment.pop('EZ80_IO_FAIL', None)
+    # Multiple changed rows per block, plus rows spanning read boundaries.
+    source = 'ld a,(ix+offset) ; keep 00 FF intact\n' * 1100 + 'offset: equ 5\n'
+    (root / 'test.s').write_text(source)
+    result = subprocess.run([str(root / 'probe'), 'test.s', '-c', '-l', '-d'],
+                            cwd=root, env=environment, capture_output=True, timeout=30)
+    assert result.returncode == 0, (result.stdout[-500:], result.stderr)
+    data = (root / 'test.lst').read_bytes()
+    assert data.startswith(b'PC     Output      Line\n\r') and data in result.stdout
+    assert len(data) > 65536 and data.count(b'keep 00 FF intact') == 1100
+    assert data.count(b'DD 7E 05 ') == 1100
+    assert (root / 'test.bin').read_bytes() == bytes.fromhex('dd 7e 05') * 1100
+    print('Multi-block forward listing passed with ftell fixed at zero')
+
     for size in (65535, 65536, 65537, 131075):
         (root / 'test.s').write_text(f'blkb {size}, value\nvalue: equ 42\n')
         result = subprocess.run([str(root / 'probe'), 'test.s', '-c'],
