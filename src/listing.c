@@ -198,6 +198,41 @@ void listEmit8bit(uint8_t value) {
     _listObjects[_listLineObjectCount++] = value; 
 }
 
+// A window can start or end partway through a listing row. Leave
+// incomplete rows for the next chunk or listEndLine().
+void listEmitBlock(const uint8_t *src, uint24_t size, uint8_t width) {
+    while(size) {
+        if(_listLineObjectCount == LISTING_OBJECTS_PER_LINE) listPrintLine();
+        uint8_t n = LISTING_OBJECTS_PER_LINE - _listLineObjectCount;
+        if(n > size) n = size;
+        memcpy(_listObjects + _listLineObjectCount, src, n);
+        _listLineObjectCount += n;
+        src += n;
+        size -= n;
+        if(!size) break;
+        listPrintLine();
+
+        // When each continuation repeats a whole number of units, render
+        // it once. BLKP normally rotates the pattern across rows.
+        if(size >= LISTING_OBJECTS_PER_LINE && LISTING_OBJECTS_PER_LINE % width == 0) {
+            char row[7 + 3 * LISTING_OBJECTS_PER_LINE + 1];
+            memset(row, ' ', 7);
+            char *p = row + 7;
+            for(uint8_t i = 0; i < LISTING_OBJECTS_PER_LINE; i++) p = putHexByte(p, src[i]);
+            *p = '\n';
+            uint24_t rows = size / LISTING_OBJECTS_PER_LINE;
+            src += rows * LISTING_OBJECTS_PER_LINE;
+            size -= rows * LISTING_OBJECTS_PER_LINE;
+            _listLineNumber += rows;
+            while(rows--) {
+                if((size_t)(buffer + sizeof(buffer) - cursor) < sizeof(row)) flushRows();
+                memcpy(cursor, row, sizeof(row));
+                cursor += sizeof(row);
+            }
+        }
+    }
+}
+
 // Half-open binary offsets. A zero end means no corrections remain.
 static uint24_t patchStart, patchEnd;
 

@@ -1126,35 +1126,25 @@ void handle_asm_blk(uint8_t width) {
         val = fillbyte;
     }
     if(lastFixup) attachFixup(lastFixup, width, num, fillbyte);
-    while(num) {
-        switch(width) {
-            case 0:
-                address += num;
-                remaining_dsspaces += num;
-                num = 0;
-                if(!lastFixup && val != fillbyte) warning(message[WARNING_UNSUPPORTED_INITIALIZER],"%s",token.start);
-                break;
-            case 1:
-                validateRange8bit(&val, token.start);
-                emit_8bit(val);
-                num -= 1;
-                break;
-            case 2:
-                validateRange16bit(&val, token.start);
-                emit_16bit(val);
-                num -= 1;
-                break;
-            case 3:
-                validateRange24bit(&val, token.start);
-                emit_24bit(val);
-                num -= 1;
-                break;
-            case 4:
-                emit_32bit(val);
-                num -= 1;
-                break;
+    if(!num) return;
+    if(!width) {
+        address += num;
+        remaining_dsspaces += num;
+        if(!lastFixup && val != fillbyte) warning(message[WARNING_UNSUPPORTED_INITIALIZER],"%s",token.start);
+        return;
+    }
+
+    // Validate once, retaining one warning per truncated unit.
+    if(!ignore_truncation_warnings) {
+        const char *msg = NULL;
+        if(width == 1 && OUTOFRANGE8(&val)) msg = message[WARNING_TRUNCATED_8BIT];
+        else if(width == 2 && OUTOFRANGE16(&val)) msg = message[WARNING_TRUNCATED_16BIT];
+        else if(width == 3 && OUTOFRANGE24(&val)) msg = message[WARNING_TRUNCATED_24BIT];
+        if(msg) {
+            for(uint24_t i = 0; i < num; i++) warning(msg, "%s", token.start);
         }
     }
+    emit_block(width, val, num);
 }
 
 void handle_asm_align(void) {

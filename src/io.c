@@ -129,7 +129,7 @@ unsigned char *ioReserveInstruction(void) {
     return outputBuffer + windowUsed;
 }
 
-void ioCommitInstruction(uint8_t length) {
+void ioCommitOutput(uint24_t length) {
     windowUsed += length;
     outputSize += length;
     address += length;
@@ -414,15 +414,21 @@ void ioWrite(uint8_t fh, const char *s, uint24_t size) {
 
 void ioPutc(uint8_t fh, unsigned char c) { ioWrite(fh, (const char *)&c, 1); }
 
+// Reserve space for an append. Leave a full window resident until the
+// next byte arrives, so a fixup can still patch it without a disk read.
+static uint24_t appendSpace(void) {
+    if(windowUsed == OUTPUT_BUFFERSIZE) {
+        if(!flushWindow()) return 0;
+        windowStart = outputSize;
+        windowUsed = 0;
+    }
+    return OUTPUT_BUFFERSIZE - windowUsed;
+}
+
 void io_outputfill(unsigned char c, uint24_t count) {
     while(count && !errorcount) {
-        uint24_t run;
-        if(windowUsed == OUTPUT_BUFFERSIZE) {
-            if(!flushWindow()) return;
-            windowStart = outputSize;
-            windowUsed = 0;
-        }
-        run = OUTPUT_BUFFERSIZE - windowUsed;
+        uint24_t run = appendSpace();
+        if(!run) return;
         if(run > count) run = count;
         memset(outputBuffer + windowUsed, c, run);
         windowUsed += run;
@@ -481,12 +487,54 @@ void emit_8bit(uint8_t value) {
     address++;
 }
 
+// count is in units, not bytes. Bound each multiplication by the
+// window capacity so a large count cannot wrap the target's 24-bit size.
+void emit_block(uint8_t width, uint32_t value, uint24_t count) {
+    if(remaining_dsspaces) ioFlushDSSpaces();
+    if(width == 1 && !listing) {
+        io_outputfill(value, count);
+        address += count;
+        return;
+    }
+    const uint8_t pattern[] = {
+        (uint8_t)value, (uint8_t)(value >> 8), (uint8_t)(value >> 16), (uint8_t)(value >> 24)
+    };
+    while(count && !errorcount) {
+        uint24_t room = appendSpace();
+        if(!room) return;
+        if(room < width) {
+            // A single unit straddles the boundary, even in tiny test windows.
+            for(uint8_t i = 0; i < width && !errorcount; i++) emit_8bit(pattern[i]);
+            count--;
+            continue;
+        }
+        uint24_t units = width == 1 ? room : room / width;
+        if(units > count) units = count;
+        uint24_t bytes = width == 1 ? units : units * width;
+        unsigned char *dst = outputBuffer + windowUsed;
+        if(width == 1) memset(dst, pattern[0], bytes);
+        else {
+            // Double the initialized prefix with non-overlapping copies.
+            memcpy(dst, pattern, width);
+            for(uint24_t filled = width; filled < bytes;) {
+                uint24_t run = bytes - filled;
+                if(run > filled) run = filled;
+                memcpy(dst + filled, dst, run);
+                filled += run;
+            }
+        }
+        if(listing) listEmitBlock(dst, bytes, width);
+        ioCommitOutput(bytes);
+        count -= units;
+    }
+}
+
 void emit_fixed_pair(uint8_t prefix, uint8_t opcode) {
 #if OUTPUT_BUFFERSIZE >= 2
     if(!listing && !remaining_dsspaces && windowUsed <= OUTPUT_BUFFERSIZE - 2) {
         outputBuffer[windowUsed] = prefix;
         outputBuffer[windowUsed + 1] = opcode;
-        ioCommitInstruction(2);
+        ioCommitOutput(2);
         return;
     }
 #endif

@@ -361,7 +361,7 @@ void emit_instruction(const operandlist_t *list) {
             //output remaining immediate bytes
             if(list->conditionsA & IMM_MMN) PUT_IMMEDIATE(operand1);
             if(list->conditionsB & IMM_MMN) PUT_IMMEDIATE(operand2);
-            ioCommitInstruction(cursor - start);
+            ioCommitOutput(cursor - start);
 #undef FIXUP_POSITION
 #undef PUT_IMMEDIATE
 #undef PUT

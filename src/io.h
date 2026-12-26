@@ -25,13 +25,14 @@ uint24_t ioOutputPosition(void);
 unsigned char ioReadOutputByte(uint24_t position);
 void ioPatchValue(uint24_t position, const int32_t *value, uint8_t width);
 unsigned char *ioReserveInstruction(void);
-void ioCommitInstruction(uint8_t length);
+void ioCommitOutput(uint24_t length);
 void ioPatchByte(uint24_t position, unsigned char value);
 void ioClose(void);                                // close everything at end, do cleanup
 void ioPutc(uint8_t fh, unsigned char c);
 void io_outputfill(unsigned char c, uint24_t count); // buffered write of a run of one byte          // buffered write of a single byte / fallback
 int  ioPuts(uint8_t fh, const char *s);                  // buffered write of a string / fallback
 void ioFlushDSSpaces(void);
+void emit_block(uint8_t width, uint32_t value, uint24_t count);
 void emit_8bit(uint8_t value);
 void emit_fixed_pair(uint8_t prefix, uint8_t opcode);
 void emit_16bit(uint24_t value);

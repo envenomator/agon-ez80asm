@@ -216,4 +216,19 @@ check('ld (ix+2+3),a\nld a,(iy-10h)\nld (iy- delta),42\n'
       bytes.fromhex('dd 77 05 fd 7e f0 fd 36 fc 2a dd cb 05 5e'))
 check('ld a,(iy-129)\n', error='offset exceeded')
 check('ld a,(ix+128)\n', error='offset exceeded')
+# Repeated initializers must retain byte order across split units, partial
+# listing rows, deferred padding, and the final address after each block.
+check('org 0\nfillbyte 0x55\nds 3\nblkb 5\nblkw 5,0x1234\n'
+      'blkp 5,0xabcdef\nblkl 5,0x89abcdef\ndl $\n',
+      b'U' * 8 + bytes.fromhex('3412') * 5 + bytes.fromhex('efcdab') * 5 +
+      bytes.fromhex('efcdab89') * 5 + bytes([53, 0, 0]))
+check('org 0\ndb 1\nblkw 5,v\nblkp 9,v+1\nblkl 4,v\nv: equ 0x1234\n',
+      b'\x01' + bytes.fromhex('3412') * 5 + bytes.fromhex('351200') * 9 +
+      bytes.fromhex('34120000') * 4, flags=('-l',))
+check('org 0\ndb 1\nblkb 0,256\nblkw 0,0\nblkp 0,0\nblkl 0,0\n'
+      'db 2\nds 5\nblkb 0,42\n', bytes([1, 2]))
+# The first three-byte value straddles the 64 KiB boundary.
+check('blkb 65535,0x55\nblkp 21847,0x123456\nblkl 2,-2\nret\n',
+      b'U' * 65535 + bytes.fromhex('563412') * 21847 +
+      bytes.fromhex('feffffff') * 2 + b'\xc9')
 print(f'{checks} fixup cases passed')
