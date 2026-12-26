@@ -154,6 +154,8 @@ static bool fixupOutOfRange(const int32_t *value, uint8_t width) {
     }
 }
 
+bool hasFixups(void) { return first != NULL; }
+
 void resolveFixups(void) {
     fixup_t *f;
     uint24_t savedAddress = address;

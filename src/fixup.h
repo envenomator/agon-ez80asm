@@ -13,6 +13,7 @@ fixup_t *captureSymbolFixup(label_t *symbol, const char *name);
 void attachFixupAt(fixup_t *f, uint8_t kind, uint24_t count, uint8_t opcode, uint24_t offset);
 void negateFixup(fixup_t *f);
 void attachFixup(fixup_t *f, uint8_t kind, uint24_t count, uint8_t opcode);
+bool hasFixups(void);
 void resolveFixups(void);
 void freeFixups(void);
 #endif

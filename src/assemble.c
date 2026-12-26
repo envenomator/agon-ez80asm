@@ -1490,6 +1490,6 @@ void assemble(const char *filename) {
     assemblyInitialize();
     processContent(filename);
     if(!errorcount) resolveFixups();
-    if(!errorcount && listing) listFinish();
+    if(listing) listFinish(); // flush buffered rows even on assembly errors
     freeFixups();
 }

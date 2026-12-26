@@ -38,6 +38,17 @@ with tempfile.TemporaryDirectory(prefix='ez80-window-') as directory:
     assert (root / 'test.bin').read_bytes() == bytes.fromhex('dd 7e 05') * 1100
     print('Multi-block forward listing passed with ftell fixed at zero')
 
+    # Consecutive decimal line numbers grow past four digits. An include
+    # restarts numbering, then returns to the parent's five-digit sequence.
+    (root / 'child.s').write_text('db 2\n')
+    (root / 'test.s').write_text(';\n' * 9998 + 'db 1\ninclude "child.s"\ndb 3\n')
+    subprocess.run([str(root / 'probe'), 'test.s', '-c', '-l'], cwd=root,
+                   env=environment, capture_output=True, check=True, timeout=30)
+    rows = (root / 'test.lst').read_text().splitlines()
+    assert [r[19:].split()[0] for r in rows[-4:]] == ['9999', '10000', '0001*', '10001']
+    assert (root / 'test.bin').read_bytes() == bytes([1, 2, 3])
+    print('Buffered listing line numbers and include return passed')
+
     for size in (65535, 65536, 65537, 131075):
         (root / 'test.s').write_text(f'blkb {size}, value\nvalue: equ 42\n')
         result = subprocess.run([str(root / 'probe'), 'test.s', '-c'],

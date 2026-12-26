@@ -66,6 +66,8 @@ static bool selectWindow(uint24_t position) {
 
 unsigned char ioReadOutputByte(uint24_t position) {
     if(position >= outputSize) { error(message[ERROR_INTERNAL], 0); return 0; }
+    // A resident binary needs no window selection for each listing byte.
+    if(outputSize <= OUTPUT_BUFFERSIZE) return outputBuffer[position];
     if(!selectWindow(position)) return 0;
     return outputBuffer[position - windowStart];
 }

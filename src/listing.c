@@ -5,12 +5,14 @@
 #include "config.h"
 #include "defines.h"
 #include "listing.h"
+#include "ctype_tab.h"
 #include "globals.h"
 #include "utils.h"
 #include "io.h"
-#include "assemble.h"
+#include "fixup.h"
 
 // Local variables
+static size_t sourceLength;
 char     _listLine[LINEBUFFERSIZE];
 uint24_t _listAddress;
 uint8_t  _listObjects[LISTING_OBJECTS_PER_LINE];
@@ -20,16 +22,29 @@ uint24_t _listSourceLineNumber;
 
 static const char digits[] = "0123456789ABCDEF";
 static char buffer[(LINEMAX * 2) + 1];
+static char *cursor = buffer;
+
+static void flushRows(void) {
+    if(cursor != buffer) ioWrite(FILE_LISTING, buffer, cursor - buffer);
+    cursor = buffer;
+}
+
+static char *reserveRow(size_t length) {
+    if(length > (size_t)(buffer + sizeof(buffer) - cursor)) flushRows();
+    return cursor;
+}
 
 void listInit(void) {
     static const char header[] = "PC     Output      Line\n\r";
-    ioWrite(FILE_LISTING, header, sizeof(header) - 1);
-    _listLine[0] = 0;
+    memcpy(buffer, header, sizeof(header) - 1);
+    cursor = buffer + sizeof(header) - 1;
+    sourceLength = 0;
 }
 
 void listStartLine(const char *line, unsigned int linenumber) {    
-    strcpy(_listLine, line);
-    trimRight(_listLine);
+    sourceLength = strlen(line);
+    while(sourceLength && ISSPACE(line[sourceLength - 1])) sourceLength--;
+    memcpy(_listLine, line, sourceLength);
     _listAddress = address;
     _listSourceLineNumber = currentExpandedMacro?_listSourceLineNumber:linenumber; // remember upstream linenumber during macro expansion
     _listLineObjectCount = 0;
@@ -45,27 +60,58 @@ static char *putHexByte(char *p, uint8_t value) {
 
 void listPrintDSLines(int number, int value) {
     while(number > 0) {
-        memset(buffer, ' ', 7);
-        char *p = buffer + 7;
+        char *row = reserveRow(8 + 3 * LISTING_OBJECTS_PER_LINE);
+        memset(row, ' ', 7);
+        char *p = row + 7;
         for(unsigned int i = 0; i < LISTING_OBJECTS_PER_LINE && number; i++, number--)
             p = putHexByte(p, value);
         *p++ = '\n';
-        ioWrite(FILE_LISTING, buffer, p - buffer);
+        cursor = p;
     }
 }
 
-// Build the complete row before writing it. Each write crosses into MOS.
+// Most line numbers are consecutive. Reformat on include/return, macro
+// expansion or a change of width. Four digits is a minimum, not a limit.
+static char *putLineNumber(char *p, unsigned int number) {
+    static unsigned int previous;
+    static char decimal[sizeof(unsigned int) * 3 + 1] = "0000";
+    static uint8_t width = 4;
+    if(number && number == previous + 1) {
+        char *d = decimal + width;
+        while(d > decimal && d[-1] == '9') *--d = '0';
+        if(d > decimal) d[-1]++;
+        else width = sprintf(decimal, "%04u", number);
+    }
+    else width = sprintf(decimal, "%04u", number);
+    previous = number;
+    memcpy(p, decimal, width);
+    return p + width;
+}
+
+// Reserve the full row before appending, including address, object columns,
+// line number (up to 10 digits), nesting markers and LF.
 void listPrintLine(void) {
-    if(_listLineNumber == 0) sprintf(buffer, "%06X ", (unsigned int)_listAddress);
-    else memset(buffer, ' ', 7);
-    char *p = buffer + 7;
+    size_t columns = 7 + 3 * LISTING_OBJECTS_PER_LINE + 1;
+    char *row = reserveRow(_listLineNumber ? columns :
+                           columns + sizeof(unsigned int) * 3 + MAXPROCESSDEPTH + 3 + sourceLength);
+    if(_listLineNumber == 0) {
+        row[0] = digits[(_listAddress >> 20) & 15];
+        row[1] = digits[(_listAddress >> 16) & 15];
+        row[2] = digits[(_listAddress >> 12) & 15];
+        row[3] = digits[(_listAddress >> 8) & 15];
+        row[4] = digits[(_listAddress >> 4) & 15];
+        row[5] = digits[_listAddress & 15];
+        row[6] = ' ';
+    }
+    else memset(row, ' ', 7);
+    char *p = row + 7;
     for(unsigned int i = 0; i < _listLineObjectCount; i++)
         p = putHexByte(p, _listObjects[i]);
     size_t padding = 3 * (LISTING_OBJECTS_PER_LINE - _listLineObjectCount);
     memset(p, ' ', padding);
     p += padding;
     if(_listLineNumber == 0) {
-        p += sprintf(p, "%04u", currentExpandedMacro ? macrolinenumber : _listSourceLineNumber);
+        p = putLineNumber(p, currentExpandedMacro ? macrolinenumber : _listSourceLineNumber);
         unsigned int i = 1;
         for(; i < contentlevel; i++) *p++ = '*';
         if(currentExpandedMacro) p += sprintf(p, "M%d ", macrolevel);
@@ -74,17 +120,17 @@ void listPrintLine(void) {
             p += 3;
         }
         for(; i < MAXPROCESSDEPTH; i++) *p++ = ' ';
-        size_t length = strlen(_listLine);
-        memcpy(p, _listLine, length);
-        p += length;
+        memcpy(p, _listLine, sourceLength);
+        p += sourceLength;
     }
     *p++ = '\n';
-    ioWrite(FILE_LISTING, buffer, p - buffer);
+    cursor = p;
     _listLineObjectCount = 0;
     _listLineNumber++;
 }
 
 void listPrintComment(const char *src) {
+    flushRows();
     int length = sprintf(buffer, "                       M%d %s\n", macrolevel, src);
     ioWrite(FILE_LISTING, buffer, length);
 }
@@ -105,13 +151,12 @@ void listEmit8bit(uint8_t value) {
 static bool patchLine(char *p, char *end, uint24_t *offset) {
     bool changed = false;
     if(p < end && *p == '\r') p++; // header ends with LF CR
-    if(end - p < 7 || p[6] != ' ') return false;
-    for(unsigned int i = 0; i < 6; i++)
-        if(p[i] != ' ' && !isxdigit((unsigned char)p[i])) return false;
-
+    // Source and continuation rows have their first byte in column 8.
+    // The header and macro comments have no hex byte followed by a space here.
+    if(end - p < 10 || p[6] != ' ' || p[7] == ' ' || p[9] != ' ') return false;
     p += 7;
     for(unsigned int i = 0; i < LISTING_OBJECTS_PER_LINE && end - p >= 3; i++, p += 3) {
-        if(!isxdigit((unsigned char)p[0]) || !isxdigit((unsigned char)p[1]) || p[2] != ' ') break;
+        if(p[0] == ' ' || p[2] != ' ') break;
         unsigned char byte = ioReadOutputByte((*offset)++);
         if(errorcount) break;
         if(p[0] != digits[byte >> 4] || p[1] != digits[byte & 15]) {
@@ -131,6 +176,11 @@ void listFinish(void) {
     char block[4096 + 1];
     long position = 0;
     uint24_t offset = 0;
+    flushRows();
+    // With no deferred values the spool already contains the final bytes.
+    if(errorcount) return;
+    bool patch = hasFixups();
+    if(!patch && !consolelist_enabled) return;
     if(fflush(fh)) goto fail;
     for(;;) {
         if(fseek(fh, position, SEEK_SET)) goto fail;
@@ -147,7 +197,7 @@ void listFinish(void) {
         }
         bool changed = false;
         char *end = block + used;
-        for(char *p = block; p < end; ) {
+        for(char *p = block; patch && p < end; ) {
             char *lf = memchr(p, '\n', end - p);
             if(patchLine(p, lf ? lf : end, &offset)) changed = true;
             if(errorcount) return;
