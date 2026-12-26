@@ -1367,11 +1367,47 @@ void decreasecontentlevel(void) {
     contentlevel--;
 }
 
+// Keep the line buffer and parser temporaries out of the input allocation frame.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void processLines(contentitem_t *ci) {
+    char line[LINEBUFFERSIZE];
+    bool processedmacro = false;
+    while(getnextContentLine(line, ci)) {
+        ci->currentlinenumber++;
+        if(listing) listStartLine(line, ci->currentlinenumber);
+
+        // Empty and comment-only lines still participate in listing output.
+        char *src = line;
+        // Short-circuit at the terminator, then consume any remaining whitespace.
+        while(src[0] == ' ' && src[1] == ' ' && src[2] == ' ' && src[3] == ' ') src += 4;
+        while(ISSPACE(*src)) src++;
+        if(*src && *src != ';') {
+            parseLine(src);
+            if(!currentline.current_macro) processInstructions();
+            else {
+                processMacro();
+                processedmacro = true;
+            }
+        }
+        if(errorcount || issue_warning) {
+            getlastContentLine(line, ci);
+            if(processedmacro) {
+                colorPrintf(errorcount?RED:YELLOW, "Invoked from \"%s\" line %d as\n", ci->name, ci->currentlinenumber);
+                processedmacro = false;
+            }
+            if(issue_warning || (contentlevel == errorreportlevel)) colorPrintf(YELLOW, "%s", line);
+            issue_warning = false;
+            if(errorcount) break;
+        }
+        if(listing) listEndLine();
+    }
+}
+
 void processContent(const char *filename) {
-    char line[LINEBUFFERSIZE];      // Temp line buffer, will be deconstructed during streamtoken_t parsing
     contentitem_t input;
     contentitem_t *ci = &input;
-    bool processedmacro = false;
     contentitem_t *callerci = currentcontentitem;
     uint8_t condition = inConditionalSection;
 
@@ -1394,35 +1430,7 @@ void processContent(const char *filename) {
     currentcontentitem = ci;
     inConditionalSection = CONDITIONSTATE_NORMAL;
 
-    // Process
-    while(getnextContentLine(line, ci)) {
-        ci->currentlinenumber++;
-        if(listing) listStartLine(line, ci->currentlinenumber);
-
-        // Empty and comment-only lines still participate in listing output.
-        char *src = line;
-        while(*src == ' ') src++;
-        while(ISSPACE(*src)) src++;
-        if(*src && *src != ';') {
-            parseLine(src);
-            if(!currentline.current_macro) processInstructions();
-            else {
-                processMacro();
-                processedmacro = true;
-            }
-        }
-        if(errorcount || issue_warning) {
-            getlastContentLine(line, ci);
-            if(processedmacro) {
-                colorPrintf(errorcount?RED:YELLOW, "Invoked from \"%s\" line %d as\n", filename, ci->currentlinenumber);
-                processedmacro = false;
-            }
-            if(issue_warning || (contentlevel == errorreportlevel)) colorPrintf(YELLOW, "%s", line);            
-            issue_warning = false;
-            if(errorcount) break;
-        }
-        if(listing) listEndLine();
-    }
+    processLines(ci);
     if(!errorcount && inConditionalSection != CONDITIONSTATE_NORMAL)
         error(message[ERROR_MISSINGENDIF],0);
     ioFinishInput(ci->fh, callerci ? filename : NULL);

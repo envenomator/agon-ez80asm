@@ -653,26 +653,22 @@ static bool refill(contentitem_t *ci) {
     return ci->readptr != ci->end;
 }
 
-uint24_t getnextContentLine(char *dst, contentitem_t *ci) {
-    char *newline;
-    size_t len;
+// No LF in the current block, or the first LF was beyond the line limit.
+char *extendContentLine(contentitem_t *ci) {
     for(;;) {
-        if(ci->readptr == ci->end && !refill(ci)) return 0;
-        newline = memchr(ci->readptr, '\n', ci->end - ci->readptr);
-        len = (newline ? newline : ci->end) - ci->readptr;
-        if(len > LINEMAX) {
-            error(message[ERROR_LINETOOLONG],0);
-            return 0;
+        size_t carry = ci->end - ci->readptr;
+        if(carry > LINEMAX) break;
+        if(ci->eof) return carry ? ci->end : NULL;
+        if(!refill(ci)) return NULL;
+        char *fresh = ci->readptr + carry;
+        char *lf = memchr(fresh, '\n', ci->end - fresh);
+        if(lf) {
+            if(lf - ci->readptr > LINEMAX) break;
+            return lf + 1;
         }
-        if(newline || ci->eof) break;
-        if(!refill(ci)) return 0;
     }
-    if(newline) len++;
-    ci->lastline = ci->readptr;
-    memcpy(dst, ci->readptr, len);
-    ci->readptr += len;
-    dst[len] = 0;
-    return len;
+    error(message[ERROR_LINETOOLONG],0);
+    return NULL;
 }
 
 // Parsing modifies the copy. Diagnostics can reuse the original bytes.

@@ -31,6 +31,16 @@ for flags in ((), ('-l',)):
     check('include "a.inc"\ninclude "missing.inc"\n', error='Error opening',
           files={'a.inc': b'db 65\n'}, flags=flags)
     count += 6
+    # Short indentation tails must stop at NUL, including after a refill.
+    for spaces in range(8):
+        pad = ' ' * spaces
+        check(pad + '\tdb 3\n' + pad + '; comment\n' + pad + 'db 4\n' + pad,
+              b'\x03\x04', flags=flags)
+        count += 1
+    check(';\n'*8191 + '    db 42', b'*', flags=flags)
+    check(';\n'*8191 + '    db missing\n', error='line 8192', flags=flags)
+    check(';\n'*8191 + ' ' * 257 + '\n', error='line too long', flags=flags)
+    count += 3
     # Cross a refill boundary before reading a maximum-length line.
     check(';\n'*8188 + 'db 7 ;' + 'x'*250 + '\n', b'\x07', flags=flags)
     count += 1

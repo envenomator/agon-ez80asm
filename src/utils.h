@@ -1,6 +1,7 @@
 #ifndef UTILS_H
 #define UTILS_H
 
+#include <string.h>
 #include "config.h"
 #include "defines.h"
 
@@ -18,7 +19,28 @@ uint8_t  getDefineValueToken(streamtoken_t *token, char *src);
 
 // Source-line destinations need LINEBUFFERSIZE bytes (content, LF, zero).
 char *saveSourceName(void);
-uint24_t getnextContentLine(char *dst1, contentitem_t *ci);
+char *extendContentLine(contentitem_t *ci);
+
+// A complete line usually needs just one search and one writable copy.
+// Retain the original bytes in the input buffer for diagnostics.
+static inline uint24_t getnextContentLine(char *dst, contentitem_t *ci) {
+    char *start = ci->readptr;
+    char *lf = memchr(start, '\n', ci->end - start);
+    char *next;
+    if(lf && lf - start <= LINEMAX) next = lf + 1;
+    else {
+        next = extendContentLine(ci);
+        if(!next) return 0;
+        start = ci->readptr; // refill may have moved the partial line
+    }
+    size_t len = next - start;
+    ci->lastline = start;
+    ci->readptr = next;
+    memcpy(dst, start, len);
+    dst[len] = 0;
+    return len;
+}
+
 uint24_t getlastContentLine(char *dst1, contentitem_t *ci);
 uint24_t getnextMacroLine(char **ptr, char *dst);
 char *   allocateString(const char *name, uint24_t *bytecounter);
