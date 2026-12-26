@@ -23,23 +23,23 @@ char outputfilename[FILENAMEMAXLENGTH + 1];
 bool noaction;
 
 void printVersion(void) {
-    printf("ez80asm version %d.%d, (C)2025 - Jeroen Venema\n",VERSION,REVISION);
+    printText("ez80asm version %d.%d, (C)2025 - Jeroen Venema\n",VERSION,REVISION);
 }
 
 void printHelp(void) {
-    printf("Usage: ez80asm <filename> [output filename] [OPTION]\n\n");
-    printf("  -v\tList version information only\n");
-    printf("  -h\tList help information\n");
-    printf("  -o\tOrg start address in hexadecimal format, default is %06X\n", START_ADDRESS);
-    printf("  -b\tFillbyte in hexadecimal format, default is %02X\n", FILLBYTE);
-    printf("  -a\tADL mode 1/0, default is %d\n", ADLMODE_START);
-    printf("  -i\tIgnore value truncation warnings\n");
-    printf("  -l\tListing to file with .lst extension\n");
-    printf("  -s\tExport symbols\n");
-    printf("  -d\tDirect listing to console\n");
-    printf("  -c\tNo color codes in output\n");
-    printf("  -x\tDisplay assembly statistics\n");
-    printf("\n");
+    printText("Usage: ez80asm <filename> [output filename] [OPTION]\n\n");
+    printText("  -v\tList version information only\n");
+    printText("  -h\tList help information\n");
+    printText("  -o\tOrg start address in hexadecimal format, default is %06X\n", START_ADDRESS);
+    printText("  -b\tFillbyte in hexadecimal format, default is %02X\n", FILLBYTE);
+    printText("  -a\tADL mode 1/0, default is %d\n", ADLMODE_START);
+    printText("  -i\tIgnore value truncation warnings\n");
+    printText("  -l\tListing to file with .lst extension\n");
+    printText("  -s\tExport symbols\n");
+    printText("  -d\tDirect listing to console\n");
+    printText("  -c\tNo color codes in output\n");
+    printText("  -x\tDisplay assembly statistics\n");
+    printText("\n");
 }
 
 uint24_t getOutputSize(void) {
@@ -57,8 +57,8 @@ uint24_t getOutputSize(void) {
 void displayStatistics(void) {
     uint24_t outputsize = getOutputSize();
 
-    printf("Output window        : %6lu\nFixup memory (peak)  : %6d\n", (unsigned long)OUTPUT_BUFFERSIZE, fixupmempeak);
-    printf("\nAssembly statistics\n=============================\nLabel memory         : %6d\nLabels               : %6d\n\nMacro memory         : %6d\nMacros               : %6d\n\nSource names         : %6d\n-----------------------------\nTotal dynamic memory : %6d\n\nSources parsed       : %6d\nBinfiles read        : %6d\n\nOutput size          : %6d\n\n", labelmemsize, getGlobalLabelCount(), macromemsize, macroCounter, sourcenamememsize, labelmemsize+macromemsize+sourcenamememsize, sourcefilecount, binfilecount, outputsize);
+    printText("Output window        : %6lu\nFixup memory (peak)  : %6d\n", (unsigned long)OUTPUT_BUFFERSIZE, fixupmempeak);
+    printText("\nAssembly statistics\n=============================\nLabel memory         : %6d\nLabels               : %6d\n\nMacro memory         : %6d\nMacros               : %6d\n\nSource names         : %6d\n-----------------------------\nTotal dynamic memory : %6d\n\nSources parsed       : %6d\nBinfiles read        : %6d\n\nOutput size          : %6d\n\n", labelmemsize, getGlobalLabelCount(), macromemsize, macroCounter, sourcenamememsize, labelmemsize+macromemsize+sourcenamememsize, sourcefilecount, binfilecount, outputsize);
 }
 
 void parseOptions(int argc, char *argv[]) {
@@ -74,10 +74,10 @@ void parseOptions(int argc, char *argv[]) {
                     return;
                 }
                 adlmode = (*optarg == '1')?true:false;
-                printf("Setting ADL mode to %d\n",adlmode);
+                printText("Setting ADL mode to %d\n",adlmode);
                 break;
             case 's':
-                printf("Exporting symbols\n");
+                printText("Exporting symbols\n");
                 exportsymbols = true;
                 break;
             case 'x':
@@ -113,7 +113,7 @@ void parseOptions(int argc, char *argv[]) {
                     error("option -b: Invalid hexadecimal format",0);
                     return;
                 }
-                printf("Setting fillbyte to hex %02X\n", fillbyte);
+                printText("Setting fillbyte to hex %02X\n", fillbyte);
                 break;
             case 'o':
                 if(strlen(optarg) > 6) {
@@ -125,7 +125,7 @@ void parseOptions(int argc, char *argv[]) {
                     error("option -o: Invalid hexadecimal format",0);
                     return;
                 }
-                printf("Setting org address to hex %06X\n", start_address);
+                printText("Setting org address to hex %06X\n", start_address);
                 break;
             case '?':
                 switch(optopt) {
@@ -194,8 +194,8 @@ int main(int argc, char *argv[]) {
 
     if(!ioInit(inputfilename, outputfilename)) return EXIT_ERROR;
     
-    printf("Assembling %s\n", inputfilename);
-    if(list_enabled) printf("Listing to %s\n", filename[FILE_LISTING]);
+    printText("Assembling %s\n", inputfilename);
+    if(list_enabled) printText("Listing to %s\n", filename[FILE_LISTING]);
 
     // Initializations
     initInstructionTable();
@@ -218,7 +218,15 @@ int main(int argc, char *argv[]) {
     ioClose();
 
     if(errorcount) return EXIT_ERROR;
-    else printf("Wrote %s, %d bytes\nDone in %.2f seconds\n",outputfilename, getOutputSize(), ((double)(end - begin) / CLOCKS_PER_SEC));
+#ifdef AGONDEV
+    // MOS already measures hundredths of a second.
+    clock_t ticks = end - begin;
+    printText("Wrote %s, %d bytes\nDone in %lu.%02u seconds\n", outputfilename,
+              getOutputSize(), (unsigned long)(ticks / CLOCKS_PER_SEC),
+              (unsigned)((ticks % CLOCKS_PER_SEC) * 100 / CLOCKS_PER_SEC));
+#else
+    printf("Wrote %s, %d bytes\nDone in %.2f seconds\n",outputfilename, getOutputSize(), (double)(end - begin) / CLOCKS_PER_SEC);
+#endif
 
     if(exportsymbols) saveGlobalLabelTable();
     if(displaystatistics) displayStatistics();

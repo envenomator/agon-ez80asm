@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "console.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -82,7 +83,7 @@ void saveGlobalLabelTable(void) {
         if(globalLabelTable[i]) {
             lbl = globalLabelTable[i];
             while(lbl) {
-                if(!lbl->local) sprintf(buffer, "%s $%x\r\n", lbl->name, lbl->address);
+                if(!lbl->local) formatText(buffer, sizeof(buffer), "%s $%x\r\n", lbl->name, lbl->address);
                 ptr = buffer;
                 while(*ptr) fputc(*ptr++, fh);
                 lbl = lbl->next;
@@ -174,7 +175,7 @@ bool insertLabel(const char *labelname, uint8_t len, uint24_t labelAddress, bool
 static uint8_t qualifyLocal(char *compound, const char *name) {
     const char *scope = currentcontentitem->labelscope[0] ? currentcontentitem->labelscope : currentcontentitem->name;
     if(!currentExpandedMacro) return strcompound(compound, scope, name);
-    snprintf(compound, MAXNAMELENGTH * 2 + 1, "%X%s%s", currentExpandedMacro->currentExpandID, scope, name);
+    formatText(compound, MAXNAMELENGTH * 2 + 1, "%X%s%s", currentExpandedMacro->currentExpandID, scope, name);
     return strlen(compound);
 }
 

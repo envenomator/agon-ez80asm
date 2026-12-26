@@ -702,7 +702,7 @@ operands:
                         }
                         // now map to the intended undocumented instruction - SET -> SET0-7 or RES -> RES0-7
                         char tmpmnemonicname[MAX_MNEMONIC_SIZE];
-                        snprintf(tmpmnemonicname, MAX_MNEMONIC_SIZE, "%s%d", currentline.mnemonic, bitnumber);
+                        formatText(tmpmnemonicname, MAX_MNEMONIC_SIZE, "%s%d", currentline.mnemonic, bitnumber);
                         currentline.current_instruction = instruction_lookup(tmpmnemonicname);
                         if(!currentline.current_instruction) {
                             error(message[ERROR_INTERNAL],0);

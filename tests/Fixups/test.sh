@@ -8,7 +8,7 @@ done
 
 # These probes build their own host binaries to inject allocation/I/O failures,
 # shrink output windows, or compare tokenizer/numeric internals under sanitizers.
-for test in blocks reservation test_window_io tokens numeric-contract literals; do
+for test in formatting blocks reservation test_window_io tokens numeric-contract literals; do
     echo "Running $test (host probe)"
     python3 "$test.py"
 done

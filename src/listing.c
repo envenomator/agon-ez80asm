@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "console.h"
 #include <string.h>
 #include <stdint.h>
 #include <ctype.h>
@@ -93,9 +94,9 @@ static char *putLineNumber(char *p, unsigned int number) {
         char *d = decimal + width;
         while(d > decimal && d[-1] == '9') *--d = '0';
         if(d > decimal) d[-1]++;
-        else width = sprintf(decimal, "%04u", number);
+        else width = formatText(decimal, sizeof(decimal), "%04u", number);
     }
-    else width = sprintf(decimal, "%04u", number);
+    else width = formatText(decimal, sizeof(decimal), "%04u", number);
     previous = number;
     memcpy(p, decimal, width);
     return p + width;
@@ -167,7 +168,7 @@ void listPrintLine(void) {
                 *p++ = '0' + macrolevel;
                 *p++ = ' ';
             }
-            else p += sprintf(p, "M%d ", macrolevel);
+            else p += formatText(p, sizeof("M255 "), "M%d ", macrolevel);
             for(; i < MAXPROCESSDEPTH; i++) *p++ = ' ';
         }
         memcpy(p, _listLine, sourceLength);
@@ -181,7 +182,7 @@ void listPrintLine(void) {
 
 void listPrintComment(const char *src) {
     flushRows();
-    int length = sprintf(buffer, "                       M%d %s\n", macrolevel, src);
+    int length = formatText(buffer, sizeof(buffer), "                       M%d %s\n", macrolevel, src);
     ioWrite(FILE_LISTING, buffer, length);
 }
 
@@ -284,7 +285,7 @@ void listFinish(void) {
         }
         if(consolelist_enabled) {
             *end = 0;
-            printf("%s", block);
+            printText("%s", block);
         }
         if(changed && (fseek(fh, position, SEEK_SET) || fwrite(block, 1, used, fh) != used))
             goto fail;

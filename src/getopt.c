@@ -39,6 +39,7 @@
 
 #include "getopt.h"
 #include <stdio.h>
+#include "console.h"
 #include <string.h>
 
 /* For communication from `getopt' to the caller.
@@ -492,7 +493,7 @@ _getopt_internal (int argc, char *const *argv, const char *optstring,
       if (ambig && !exact)
 	{
 	  if (opterr)
-	    printf ("%s: option `%s' is ambiguous\n",
+	    printText("%s: option `%s' is ambiguous\n",
 		     argv[0], argv[optind]);
 	  nextchar += strlen (nextchar);
 	  optind++;
@@ -516,11 +517,11 @@ _getopt_internal (int argc, char *const *argv, const char *optstring,
 		    {
 		      if (argv[optind - 1][1] == '-')
 			/* --option */
-			printf ("%s: option `--%s' doesn't allow an argument\n",
+			printText("%s: option `--%s' doesn't allow an argument\n",
 				 argv[0], pfound->name);
 		      else
 			/* +option or -option */
-			printf ("%s: option `%c%s' doesn't allow an argument\n",
+			printText("%s: option `%c%s' doesn't allow an argument\n",
 				 argv[0], argv[optind - 1][0], pfound->name);
 
 		      nextchar += strlen (nextchar);
@@ -537,7 +538,7 @@ _getopt_internal (int argc, char *const *argv, const char *optstring,
 	      else
 		{
 		  if (opterr)
-		    printf ("%s: option `%s' requires an argument\n",
+		    printText("%s: option `%s' requires an argument\n",
 			   argv[0], argv[optind - 1]);
 		  nextchar += strlen (nextchar);
 		  optopt = pfound->val;
@@ -566,11 +567,11 @@ _getopt_internal (int argc, char *const *argv, const char *optstring,
 	    {
 	      if (argv[optind][1] == '-')
 		/* --option */
-		printf ("%s: unrecognized option `--%s'\n",
+		printText("%s: unrecognized option `--%s'\n",
 			 argv[0], nextchar);
 	      else
 		/* +option or -option */
-		printf ("%s: unrecognized option `%c%s'\n",
+		printText("%s: unrecognized option `%c%s'\n",
 			 argv[0], argv[optind][0], nextchar);
 	    }
 	  nextchar = (char *) "";
@@ -594,7 +595,7 @@ _getopt_internal (int argc, char *const *argv, const char *optstring,
       {
 	if (opterr)
 	  {
-	      printf ("%s: illegal option -- %c\n",
+	      printText("%s: illegal option -- %c\n",
 		       argv[0], c);
 	  }
 	optopt = c;
@@ -624,7 +625,7 @@ _getopt_internal (int argc, char *const *argv, const char *optstring,
 	    if (opterr)
 	      {
 		/* 1003.2 specifies the format of this message.  */
-		printf ("%s: option requires an argument -- %c\n",
+		printText("%s: option requires an argument -- %c\n",
 			 argv[0], c);
 	      }
 	    optopt = c;
@@ -671,7 +672,7 @@ _getopt_internal (int argc, char *const *argv, const char *optstring,
 	if (ambig && !exact)
 	  {
 	    if (opterr)
-	      printf ("%s: option `-W %s' is ambiguous\n",
+	      printText("%s: option `-W %s' is ambiguous\n",
 		       argv[0], argv[optind]);
 	    nextchar += strlen (nextchar);
 	    optind++;
@@ -689,7 +690,7 @@ _getopt_internal (int argc, char *const *argv, const char *optstring,
 		else
 		  {
 		    if (opterr)
-		      printf ("%s: option `-W %s' doesn't allow an argument\n",
+		      printText("%s: option `-W %s' doesn't allow an argument\n",
 			       argv[0], pfound->name);
 
 		    nextchar += strlen (nextchar);
@@ -703,7 +704,7 @@ _getopt_internal (int argc, char *const *argv, const char *optstring,
 		else
 		  {
 		    if (opterr)
-		      printf ("%s: option `%s' requires an argument\n",
+		      printText("%s: option `%s' requires an argument\n",
 			       argv[0], argv[optind - 1]);
 		    nextchar += strlen (nextchar);
 		    return optstring[0] == ':' ? ':' : '?';
@@ -751,7 +752,7 @@ _getopt_internal (int argc, char *const *argv, const char *optstring,
 		if (opterr)
 		  {
 		    /* 1003.2 specifies the format of this message.  */
-		    printf ("%s: option requires an argument -- %c\n",
+		    printText("%s: option requires an argument -- %c\n",
 			   argv[0], c);
 		  }
 		optopt = c;

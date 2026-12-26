@@ -73,21 +73,21 @@ void displayerror(const char *msg, const char *context, errorlevel_t level) {
     if((errorcount == 1) || (level == LEVEL_WARNING)) {
         if(ci) {
             if(currentExpandedMacro) {
-                printf("Macro [%s] in \"%s\" line %d - ",currentExpandedMacro->name, currentExpandedMacro->originfilename, currentExpandedMacro->originlinenumber+macrolinenumber);
+                printText("Macro [%s] in \"%s\" line %d - ",currentExpandedMacro->name, currentExpandedMacro->originfilename, currentExpandedMacro->originlinenumber+macrolinenumber);
             }
             else {
-                printf("File \"%s\" line %d - ", ci->name, ci->currentlinenumber);
+                printText("File \"%s\" line %d - ", ci->name, ci->currentlinenumber);
             }
         }
-        printf("%s", msg);
+        printText("%s", msg);
         if(strlen(context)) {
             if(level == LEVEL_WARNING)
                 vdp_set_text_colour(BRIGHT_WHITE);
             else
                 vdp_set_text_colour(YELLOW);
-            printf(" \'%s\'", context);
+            printText(" \'%s\'", context);
         }
-        printf("\n");
+        printText("\n");
     }
     vdp_set_text_colour(BRIGHT_WHITE);
 }
@@ -98,7 +98,7 @@ void error(const char *msg, const char *contextformat, ...) {
     if(contextformat) {
         va_list args;
         va_start(args, contextformat);
-        vsprintf(context, contextformat, args);
+        formatArgs(context, sizeof(context), contextformat, args);
         va_end(args);
     }
     else context[0] = 0;
@@ -113,7 +113,8 @@ void colorPrintf(int color, const char *msg, ...) {
     vdp_set_text_colour(color);
     va_list args;
     va_start(args, msg);
-    vprintf(msg, args);
+    formatArgs(NULL, 0, msg, args);
+    va_end(args);
     vdp_set_text_colour(BRIGHT_WHITE);
 }
 
@@ -123,7 +124,7 @@ void warning(const char *msg, const char *contextformat, ...) {
     if(contextformat) {
         va_list args;
         va_start(args, contextformat);
-        vsprintf(context, contextformat, args);
+        formatArgs(context, sizeof(context), contextformat, args);
         va_end(args);
     }
     else context[0] = 0;

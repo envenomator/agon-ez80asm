@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "console.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -292,7 +293,10 @@ bool parseMacroArguments(macro_t *macro, char *invocation, char (*substitutionli
             }
             strcpy(substitutionlist[argcount-1], token.start);              // copy substitution argument
             macro->substitutions[argcount-1] = substitutionlist[argcount-1];  // set pointer in macro structure for later processing
-            if(listing) sprintf(listbuffer + strlen(listbuffer), "%s=%s ", macro->arguments[argcount-1], token.start);
+            if(listing) {
+                size_t used = strlen(listbuffer);
+                formatText(listbuffer + used, sizeof(listbuffer) - used, "%s=%s ", macro->arguments[argcount-1], token.start);
+            }
         }
         if(token.terminator == ',') invocation = token.next;
         else {
@@ -305,7 +309,7 @@ bool parseMacroArguments(macro_t *macro, char *invocation, char (*substitutionli
         return false;
     }
     // List out argument substitution
-    if(listing && argcount == 0) sprintf(listbuffer + strlen(listbuffer), "none");
+    if(listing && argcount == 0) strcpy(listbuffer, "Args: none");
     if(listing) listPrintComment(listbuffer);
     return true;
 }
