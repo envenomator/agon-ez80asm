@@ -157,21 +157,34 @@ bool isvalidNumber(const char *string) {
     return !err_str2num;
 }
 
+// Invalid digits set the high bit so a single test validates both nibbles.
+static uint8_t hexDigit(uint8_t c) {
+    if((uint8_t)(c - '0') <= 9) return c - '0';
+    c |= 0x20;
+    return (uint8_t)(c - 'a') <= 5 ? c - 'a' + 10 : 255;
+}
 
-/* Symbol-related callers only consume a result when err_str2num is false.
- * Reject impossible numeric spellings before entering the radix loops. Keep
- * numeric-looking names on the original parser, including hex/binary suffixes.
- * The original str2num entry remains unchanged for callers that inspect its
- * return value even when conversion fails. */
+// Symbol callers discard invalid results. Keep str2num's full error
+// behavior for callers that also inspect the value on conversion failure.
 int32_t str2numOrLabel(const char *string, uint8_t length) {
-    if(length) {
-        uint8_t first = (uint8_t)string[0];
-        uint8_t last = TOLOWER(string[length-1]);
-        if((uint8_t)(first - '0') > 9 && first != '$' && first != '#' &&
-           first != '%' && last != 'h' && last != 'b') {
-            err_str2num = true;
-            return 0;
+    uint8_t first = (uint8_t)string[0];
+    // Common byte constants avoid the 32-bit shift loop on the eZ80.
+    if(length == 3 && !string[3]) {
+        const char *digits = NULL;
+        if(first == '$' || first == '#') digits = string + 1;
+        else if((string[2] | 0x20) == 'h') digits = string;
+        if(digits) {
+            uint8_t hi = hexDigit(digits[0]), lo = hexDigit(digits[1]);
+            err_str2num = (hi | lo) > 15;
+            return (uint8_t)((hi << 4) | lo);
         }
     }
-    return str2num(string, length);
+    if((uint8_t)(first - '0') <= 9 || first == '$' || first == '#' || first == '%')
+        return str2num(string, length);
+    // Of the remaining names, only A..F can start a number (e.g. FACEh).
+    if((uint8_t)((first | 0x20) - 'a') <= 5 && length > 1 &&
+       TOLOWER(string[length - 1]) == 'h')
+        return str2num(string, length);
+    err_str2num = true;
+    return 0;
 }

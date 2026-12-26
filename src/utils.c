@@ -179,7 +179,7 @@ uint8_t getBracketToken(streamtoken_t *token, char *src) {
         if(*src == ']') opencount--;
         if(opencount == 0) {
             token->next = src+1;
-            *src = 0;
+            if(length) *src = 0;
             break;
         }
         src++;
@@ -382,20 +382,18 @@ static int32_t evaluateExpression(char *str, requiredResult_t requirement);
 __attribute__((noinline))
 #endif
 static int32_t deferredExpression(char *str, requiredResult_t requirement) {
-    char saved[MACROLINEMAX + 1];
     int32_t value;
     lastFixup = NULL;
     expressionUnknown = false;
-    if(requirement == ALLOW_FORWARD && !resolvingFixups) strcpy(saved, str);
     value = evaluateExpression(str, requirement);
     if(expressionUnknown && !errorcount) {
-        lastFixup = captureFixup(saved);
+        lastFixup = captureFixup(str);
         return 0;
     }
     return value;
 }
 
-/* Single tokens need neither destructive expression parsing nor a saved copy.
+/* Single tokens bypass the operator loop and can bind directly to a symbol.
  * Compound expressions retain the original evaluator and full 32-bit rules. */
 int32_t getExpressionValue(char *str, requiredResult_t requirement) {
     char *start = str, *end, *tail;
@@ -405,11 +403,23 @@ int32_t getExpressionValue(char *str, requiredResult_t requirement) {
     lastFixup = NULL;
     expressionUnknown = false;
     while(ISSPACE(*start)) start++;
+    // A complete one- or two-digit decimal needs no token scan.
+    uint8_t digit = (uint8_t)(start[0] - '0');
+    if(digit <= 9) {
+        if(!start[1]) return digit;
+        uint8_t second = (uint8_t)(start[1] - '0');
+        if(second <= 9 && !start[2]) return digit * 10 + second;
+    }
+    if(*start == '\'' && start[1] && start[2] == '\'' && !start[3])
+        return resolveNumber(start, 3, requirement);
     end = start;
     while(!ISEXPRESSIONEND(*end)) end++;
-    tail = end;
-    while(ISSPACE(*tail)) tail++;
-    if(end == start || end - start > MAXNAMELENGTH || *tail || *start == '\'' || *start == '[')
+    if(*end) {
+        tail = end;
+        while(ISSPACE(*tail)) tail++;
+        if(*tail) return deferredExpression(str, requirement);
+    }
+    if(end == start || end - start > MAXNAMELENGTH || *start == '\'' || *start == '[')
         return deferredExpression(str, requirement);
     terminator = *end;
     *end = 0;
@@ -434,8 +444,8 @@ int32_t getExpressionValue(char *str, requiredResult_t requirement) {
 static int32_t evaluateExpression(char *str, requiredResult_t requirement) {
     uint8_t tmplength;
     streamtoken_t token;
-    char buffer[LINEMAX+1];
-    char *bufptr, *errptr;
+    char buffer[5]; // at most four bytes plus the literal terminator
+    char *errptr;
     char operator, unaryoperator;
     int32_t tmp = 0;
     int32_t total = 0;
@@ -511,7 +521,6 @@ static int32_t evaluateExpression(char *str, requiredResult_t requirement) {
                 else state = NUMBER;
                 // implicit fall-through for performance
             case NUMBER:
-                bufptr = buffer;
                 switch(*str) {
                     case '\'':
                         tmplength = copyLiteralToken(str, buffer);
@@ -524,13 +533,18 @@ static int32_t evaluateExpression(char *str, requiredResult_t requirement) {
                             return 0;
                         }
                         tmp = evaluateExpression(token.start, requirement);
+                        token.next[-1] = ']'; // keep the expression intact for forward fixups
                         str = token.next;
                         break;
-                    default:
-                        while(!ISEXPRESSIONEND(*str)) *bufptr++ = *str++;
-                        *bufptr = 0; // terminate string in buffer
-                        tmp = resolveNumber(buffer, bufptr - buffer, requirement);
+                    default: {
+                        char *start = str;
+                        while(!ISEXPRESSIONEND(*str)) str++;
+                        char delimiter = *str;
+                        *str = 0;
+                        tmp = resolveNumber(start, str - start, requirement);
+                        *str = delimiter;
                         break;
+                    }
                 }
                 
                 if(unaryoperator) {

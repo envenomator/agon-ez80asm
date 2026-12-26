@@ -6,4 +6,8 @@ check('dw FACEh\ndb 101b,0bh,0x2a,$2a,#2a,%101,42\n',bytes.fromhex('ce fa 05 0b 
 check('scope:\ndb @name\n@name: equ 7\n',bytes([7]))
 check('db ordinary_missing\n',error='identifier')
 check('FACEh: equ 1\n',error='label')
-print('5 additional numeric-filter cases passed')
+# A deferred expression must retain every delimiter through nested evaluation.
+check('dw [later+[2*3]]+1,later-2\nlater: equ 10\n',bytes.fromhex('11 00 08 00'))
+check("db 0,09,99,10+2,'+',']',80H,$Af,#bC,0bh\n",bytes([0,9,99,12,43,93,128,175,188,11]))
+check('db G0h,FFB,Abh,2b\nG0h: equ 1\nFFB: equ 2\n2b: equ 3\n',bytes([1,2,171,3]))
+print('8 additional numeric-filter cases passed')

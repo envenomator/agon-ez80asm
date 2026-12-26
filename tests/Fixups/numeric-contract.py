@@ -19,11 +19,16 @@ static void check(const char *s){
  if(invalid!=err_str2num || (!invalid && a!=b)){fprintf(stderr,"Mismatch: %s\n",s);exit(1);}
 }
 int main(void){
- char s[8];unsigned i,j;
+ char s[8];unsigned i,j,k;
  for(i=32;i<127;i++){s[0]=i;s[1]=0;check(s);for(j=32;j<127;j++){s[1]=j;s[2]=0;check(s);}}
+ // Exhaust the printable three-character inputs handled by the byte shortcut.
+ s[3]=0;
+ for(i=32;i<127;i++)for(j=32;j<127;j++)for(k=32;k<127;k++){
+  s[0]=i;s[1]=j;s[2]=k;check(s);
+ }
  for(i=0;i<20000;i++){unsigned n=1+rnd()%6;for(j=0;j<n;j++)s[j]=32+(rnd()>>16)%95;s[n]=0;check(s);}
  check("$");relocate=true;check("$");
- puts("29,122 numeric conversion contract checks passed");
+ puts("886,497 numeric conversion contract checks passed");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='num-contract-',dir='/tmp') as folder:
