@@ -106,54 +106,26 @@ void initGlobalLabelTable(void) {
 void initAnonymousLabelTable(void) {
     memset(&anonymousRoot, 0, sizeof(anonymousRoot));
     anonymousCurrent = &anonymousRoot;
-    an_return.name = NULL;
     an_return.defined = true;
 }
 
-label_t * findLocalLabel(const char *key) {
-    char compoundname[(MAXNAMELENGTH * 2)+1];
-    const char *scopename;
-    contentitem_t *ci = currentcontentitem;
-
-    if(currentcontentitem->labelscope[0] == 0) {
-        scopename = ci->name; // local to file label
+static label_t *lookupName(const char *key, bool local, bool create) {
+    label_t **bucket = hashBucket(hash256(key));
+    label_t *node = *bucket;
+    while(node) {
+        if(node->name[0] == key[0] && strcmp(node->name, key) == 0) return node;
+        node = node->next;
     }
-    else {
-        scopename = ci->labelscope; // local to global label
-    }
-
-    if(currentExpandedMacro) {
-        snprintf(compoundname, (MAXNAMELENGTH*2)+1, "%X%s%s", currentExpandedMacro->currentExpandID, scopename, key);
-    }
-    else strcompound(compoundname, scopename, key);
-    return findGlobalLabel(compoundname);
-}
-
-/* The caller has already checked findLabel(name) and excluded anonymous
- * references. No symbol-table mutation may occur between that lookup and
- * this insertion. Local names are qualified in the same scope as findLabel. */
-label_t *createUnresolvedLabel(const char *name) {
-    char compound[(MAXNAMELENGTH * 2)+1];
-    const char *key = name;
-    label_t *node;
-    uint8_t index;
-    if(name[0] == '@') {
-        const char *scope = currentcontentitem->labelscope[0] ? currentcontentitem->labelscope : currentcontentitem->name;
-        if(currentExpandedMacro)
-            snprintf(compound, sizeof(compound), "%X%s%s", currentExpandedMacro->currentExpandID, scope, name);
-        else strcompound(compound, scope, name);
-        key = compound;
-    }
-    node = allocateMemory(sizeof(*node), &labelmemsize);
+    if(!create) return NULL;
+    size_t size = strlen(key) + 1;
+    node = allocateMemory(sizeof(*node) + size, &labelmemsize);
     if(!node) return NULL;
-    node->name = allocateString(key, &labelmemsize);
-    if(!node->name) { free(node); labelmemsize -= sizeof(*node); return NULL; }
-    node->local = name[0] == '@';
+    memcpy(node->name, key, size);
+    node->local = local;
     node->defined = false;
     node->address = 0;
-    index = hash256(key);
-    node->next = (*hashBucket(index));
-    (*hashBucket(index)) = node;
+    node->next = *bucket;
+    *bucket = node;
     return node;
 }
 
@@ -165,13 +137,14 @@ void writeAnonymousLabel(uint24_t labelAddress) {
 
 bool insertLabel(const char *labelname, uint8_t len, uint24_t labelAddress, bool local){
     uint8_t index = hash256(labelname);
-    label_t *tmp = (*hashBucket(index)), *tail = NULL;
+    label_t **bucket = hashBucket(index);
+    label_t *tmp = *bucket, *tail = NULL;
     uint24_t collisions = 0;
 
     /* Retain the insertion slot while checking for an existing definition.
      * Forward references must keep their original record and address. */
     while(tmp != NULL) {
-        if(strcmp(tmp->name, labelname) == 0) {
+        if(tmp->name[0] == labelname[0] && strcmp(tmp->name, labelname) == 0) {
             if(tmp->defined) { error(message[ERROR_LABELDEFINED], "%s", labelname); return false; }
             tmp->address = labelAddress;
             tmp->local = local;
@@ -184,62 +157,40 @@ bool insertLabel(const char *labelname, uint8_t len, uint24_t labelAddress, bool
         tmp = tmp->next;
     }
 
-    tmp = allocateMemory(sizeof(*tmp), &labelmemsize);
+    tmp = allocateMemory(sizeof(*tmp) + len + 1, &labelmemsize);
     if(!tmp) return false;
-    tmp->name = allocateMemory(len + 1, &labelmemsize);
-    if(!tmp->name) {
-        free(tmp);
-        labelmemsize -= sizeof(*tmp);
-        return false;
-    }
-    strcpy(tmp->name, labelname);
+    memcpy(tmp->name, labelname, len + 1);
     tmp->local = local;
     tmp->defined = true;
     tmp->address = labelAddress;
     tmp->next = NULL;
     if(tail) tail->next = tmp;
-    else (*hashBucket(index)) = tmp;
+    else *bucket = tmp;
     labelcollisions += collisions;
     globalLabelCounter++;
     return true;
 }
 
-bool insertLocalLabel(const char *labelname, uint24_t labelAddress) {
-    char compoundname[(MAXNAMELENGTH * 2)+1];
-    const char *scopename;
-    uint8_t len;
-    contentitem_t *ci = currentcontentitem;
-
-    if(currentcontentitem->labelscope[0] == 0) {
-        scopename = ci->name; // local to file label
-    }
-    else {
-        scopename = ci->labelscope; // local to global label
-    }
-    if(currentExpandedMacro) {
-        snprintf(compoundname, (MAXNAMELENGTH*2)+1, "%X%s%s", currentExpandedMacro->currentExpandID, scopename, labelname);
-        len = strlen(compoundname);
-    }
-    else len = strcompound(compoundname, scopename, labelname);
-    return insertLabel(compoundname, len, labelAddress, true);
+static uint8_t qualifyLocal(char *compound, const char *name) {
+    const char *scope = currentcontentitem->labelscope[0] ? currentcontentitem->labelscope : currentcontentitem->name;
+    if(!currentExpandedMacro) return strcompound(compound, scope, name);
+    snprintf(compound, MAXNAMELENGTH * 2 + 1, "%X%s%s", currentExpandedMacro->currentExpandID, scope, name);
+    return strlen(compound);
 }
 
-label_t *findGlobalLabel(const char *name){
-    uint8_t index;
-    label_t *try;
-
-    index = hash256(name);
-    try = (*hashBucket(index));
-
-    while(true)
-    {
-        if(try == NULL) return NULL;
-        if(strcmp(try->name, name) == 0) return try;
-        try = try->next;
-    }
+bool insertLocalLabel(const char *name, uint24_t labelAddress) {
+    char compound[MAXNAMELENGTH * 2 + 1];
+    uint8_t len = qualifyLocal(compound, name);
+    return insertLabel(compound, len, labelAddress, true);
 }
 
-label_t *findLabel(const char *name) {
+static label_t *findLocalLabel(const char *name, bool create) {
+    char compound[MAXNAMELENGTH * 2 + 1];
+    qualifyLocal(compound, name);
+    return lookupName(compound, true, create);
+}
+
+label_t *findLabel(const char *name, bool create) {
     if(name[0] == '@') {
         if(((TOLOWER(name[1]) == 'f') || (TOLOWER(name[1]) == 'n')) && name[2] == 0) {
             anonymousnode_t *node = nextAnonymous();
@@ -256,9 +207,9 @@ label_t *findLabel(const char *name) {
             }
             return NULL;
         }
-        return findLocalLabel(name);
+        return findLocalLabel(name, create);
     }
-    else return findGlobalLabel(name);
+    else return lookupName(name, false, create);
 }
 
 void advanceAnonymousLabel(void) {
@@ -275,11 +226,12 @@ void advanceAnonymousLabel(void) {
 }
 
 void definelabel(uint24_t num){
-    uint8_t len;
+    size_t len;
 
     if(currentline.label == NULL) return;
 
-    if(strlen(currentline.label) > MAXNAMELENGTH) {
+    len = strlen(currentline.label);
+    if(len > MAXNAMELENGTH) {
         error(message[ERROR_LABELTOOLONG], "%s", currentline.label);
         return;
     }
@@ -308,7 +260,6 @@ void definelabel(uint24_t num){
         error(message[ERROR_MACRO_NOGLOBALLABELS],0);
         return;
     }
-    len = strlen(currentline.label);
     str2numOrLabel(currentline.label, len);
     if(!err_str2num) { // labels can't have a valid number format
         error(message[ERROR_INVALIDLABEL],"%s",currentline.label);

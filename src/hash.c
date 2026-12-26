@@ -1,9 +1,7 @@
-#include <string.h>
-#include <ctype.h>
-#include <stdint.h>
+#include "hash.h"
 #include "ctype_tab.h"
 
-static uint8_t pearson[256] = {
+const uint8_t pearson[256] = {
       1,  87,  49,  12, 176, 178, 102, 166, 121, 193,   6,  84, 249, 230,  44, 163,
      14, 197, 213, 181, 161,  85, 218,  80,  64, 239,  24, 226, 236, 142,  38, 200,
     110, 177, 104, 103, 141, 253, 255,  50,  77, 101,  81,  18,  45,  96,  31, 222,
@@ -22,40 +20,9 @@ static uint8_t pearson[256] = {
      51,  65,  28, 144, 254, 221,  93, 189, 194, 139, 112,  43,  71, 109, 184, 209
 };
 
-/*
-uint24_t hash(char *key) {
-    uint24_t h;
-    unsigned char h1, h2;
-    
-    if (*key == 0) return 0;
-    h1 = *key; h2 = *key + 1;
-    key++;
-    while (*key) {
-        h1 = pearson[h1 ^ *key];
-        h2 = pearson[h2 ^ *key];
-        key++;
-    }
-
-    h = ((uint24_t)h1 << 8)|(uint24_t)h2;
-    return h;
-}
-*/
-uint8_t hash256(const char *key) {
-    uint8_t h = 0;
-    
-    if (*key == 0) return 0;
-    while (*key) {
-        h = pearson[(uint8_t)(h ^ (uint8_t)*key)];
-        key++;
-    }
-    return h;
-}
-
 uint8_t lowercaseHash256(const char *key) {
     uint8_t h = 0;
-    
-    if (*key == 0) return 0;
-    while (*key) {
+    while(*key) {
         h = pearson[h ^ TOLOWER(*key)];
         key++;
     }

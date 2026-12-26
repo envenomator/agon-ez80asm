@@ -315,29 +315,18 @@ uint8_t getLiteralValue(const char *string) {
     return 0;
 }
 
-// Resolves a number from a string in this order:
-// 1) Check if a label exists with this name
-// 2) If not, try converting it to a number with str2num
+// Valid numbers cannot be label definitions. Only search on a conversion miss.
 int32_t resolveNumber(char *str, uint8_t length, requiredResult_t requirement) {
-    int32_t number;
-    label_t *lbl = findLabel(str);
-
-    if(lbl && lbl->defined) number = lbl->address;
-    else {
-        if(*str == '\'') number = getLiteralValue(str);
-        else {
-            number = str2numOrLabel(str, length?length:strlen(str));
-            if(err_str2num) {
-                if(requirement == ALLOW_FORWARD && !resolvingFixups) {
-                    expressionUnknown = true;
-                    return 0;
-                }
-                error(message[ERROR_IDENTIFIER], "%s", str);                            
-                return 0;
-            }
-        }
+    if(*str != '\'') {
+        int32_t number = str2numOrLabel(str, length ? length : strlen(str));
+        if(!err_str2num) return number;
     }
-    return number;
+    label_t *lbl = findLabel(str, false);
+    if(lbl && lbl->defined) return lbl->address;
+    if(*str == '\'') return getLiteralValue(str);
+    if(requirement == ALLOW_FORWARD && !resolvingFixups) expressionUnknown = true;
+    else error(message[ERROR_IDENTIFIER], "%s", str);
+    return 0;
 }
 
 // copy a literal token from a string to a destination string
@@ -424,22 +413,16 @@ int32_t getExpressionValue(char *str, requiredResult_t requirement) {
         return deferredExpression(str, requirement);
     terminator = *end;
     *end = 0;
-    symbol = findLabel(start);
-    if(symbol && symbol->defined) {
-        value = symbol->address;
-        *end = terminator;
-        return value;
-    }
     value = str2numOrLabel(start, end - start);
     if(!err_str2num) { *end = terminator; return value; }
-    /* @f/@b and their aliases bind to an anonymous position, not a name. */
-    if(requirement == ALLOW_FORWARD && !resolvingFixups &&
-       !(start[0] == '@' && start[1] && !start[2] &&
-         (TOLOWER(start[1]) == 'f' || TOLOWER(start[1]) == 'n' ||
-          TOLOWER(start[1]) == 'b' || TOLOWER(start[1]) == 'p'))) {
-        /* Reuse an undefined record, or insert the already-confirmed miss. */
-        if(!symbol) symbol = createUnresolvedLabel(start);
-        if(symbol) lastFixup = captureSymbolFixup(symbol, start);
+    bool forward = requirement == ALLOW_FORWARD && !resolvingFixups;
+    symbol = findLabel(start, forward);
+    if(symbol && symbol->defined) {
+        *end = terminator;
+        return symbol->address;
+    }
+    if(forward && symbol) {
+        lastFixup = captureSymbolFixup(symbol, start);
         expressionUnknown = true;
         *end = terminator;
         return 0;

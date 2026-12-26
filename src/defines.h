@@ -271,11 +271,11 @@ typedef struct {
 } tokenline_t;
 
 typedef struct {
-    char*           name;
     bool            local;
     bool            defined;
     void*           next;
     uint24_t        address;
+    char            name[];
 } label_t;
 
 typedef struct {

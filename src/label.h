@@ -3,15 +3,13 @@
 
 #include "defines.h"
 
-label_t *findLabel(const char *name);
-/* Only after findLabel returned NULL, with no intervening table mutation. */
-label_t *createUnresolvedLabel(const char *name);
+// Set create only for named references that can be resolved later.
+label_t *findLabel(const char *name, bool create);
 void initGlobalLabelTable(void);
 void initAnonymousLabelTable(void);
 void writeAnonymousLabel(uint24_t address);
 void *anonymousPosition(void);
 void restoreAnonymousPosition(void *position);
-label_t * findGlobalLabel(const char *name);
 uint24_t getGlobalLabelCount(void);
 void saveGlobalLabelTable(void);
 void advanceAnonymousLabel(void);

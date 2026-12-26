@@ -383,12 +383,11 @@ static bool parseSimpleCallTarget(char *text, uint8_t length) {
     if(p - text != length) return false;
     lastFixup = NULL;
     expressionUnknown = false;
-    symbol = findGlobalLabel(text);
-    if(symbol && symbol->defined) value = symbol->address;
-    else {
-        value = str2numOrLabel(text, length);
-        if(err_str2num) {
-            if(!symbol) symbol = createUnresolvedLabel(text);
+    value = str2numOrLabel(text, length);
+    if(err_str2num) {
+        symbol = findLabel(text, true);
+        if(symbol && symbol->defined) value = symbol->address;
+        else {
             if(symbol) lastFixup = captureSymbolFixup(symbol, text);
             expressionUnknown = true;
             value = 0;
